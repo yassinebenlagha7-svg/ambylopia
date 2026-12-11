@@ -1,0 +1,67 @@
+name: amblyplay
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: amblyowner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.ps1}
+      POSTGRES_DB: amblyplay
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Run scripts/setup.ps1}
+    ports: ["127.0.0.1:55439:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U amblyowner -d amblyplay"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+  migrate:
+    build: ./backend
+    user: "10001:10001"
+    command: ["sh", "-c", "alembic upgrade head && python -m app.seed"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://amblyowner:${POSTGRES_PASSWORD}@db:5432/amblyplay
+      DEMO_PASSWORD: ${DEMO_PASSWORD}
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://amblyapp:${APP_DB_PASSWORD}@db:5432/amblyplay
+      REDIS_URL: redis://redis:6379/0
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/ready')"]
+      interval: 15s
+      retries: 5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      api: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp, /var/cache/nginx, /var/run]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+volumes:
+  pgdata:
