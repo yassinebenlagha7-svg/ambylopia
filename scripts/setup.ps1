@@ -12,12 +12,10 @@ function New-Secret {
 $ownerSecret = New-Secret
 $appSecret = New-Secret
 $demoSecret = New-Secret
-$minioSecret = New-Secret
 @"
 POSTGRES_PASSWORD=$ownerSecret
 APP_DB_PASSWORD=$appSecret
 DEMO_PASSWORD=$demoSecret
-MINIO_PASSWORD=$minioSecret
 DATABASE_URL=postgresql+psycopg://amblyapp:${appSecret}@localhost:55439/amblyplay
 MIGRATION_DATABASE_URL=postgresql+psycopg://amblyowner:${ownerSecret}@localhost:55439/amblyplay
 REDIS_URL=redis://localhost:56379/0

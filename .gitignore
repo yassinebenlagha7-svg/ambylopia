@@ -1,95 +1,17 @@
-# Environment & Secrets
 .env
-.env.local
-.env.*.local
-
-# Python
 .venv/
-venv/
 __pycache__/
-*.py[cod]
-*$py.class
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-.coverage
-htmlcov/
-*.egg-info/
-dist/
-build/
-
-# Node
 node_modules/
 dist/
-build/
-*.tsbuildinfo
 test-results/
 playwright-report/
-coverage/
-.eslintcache
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# Database & Backups
 *.dump
-*.sql
+coverage/
+
 backups/
-*.sqlite
-
-# Docker
-.docker/
-
-# Kubernetes
-.kube/
-
-# Terraform
-*.tfstate
-*.tfstate.*
-.tfplan
-
-# Temporary
-tmp/
-temp/
-*.tmp
-*.temp
-
-# MediaPipe models (downloaded)
-frontend/public/models/wasm/
-frontend/public/models/*.task
-!frontend/public/models/manifest.json
-!frontend/public/models/.gitkeep
-
-# Generated
-frontend/public/manifest.webmanifest
-frontend/public/sw.js
-frontend/public/workbox-*.js
-
-# SSL/TLS
-*.pem
-*.key
-*.crt
-*.p12
-
-# MinIO
-minio-data/
-
-# Pytest
-.pytest_cache/
-
-# TypeScript
 *.tsbuildinfo
+
