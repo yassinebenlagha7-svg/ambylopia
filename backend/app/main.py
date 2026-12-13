@@ -52,7 +52,7 @@ def _route_template(request: Request) -> str:
 
 def _limited(request: Request) -> JSONResponse | None:
     peer = request.client.host if request.client else "unknown"
-    login = request.url.path == "/api/auth/login"
+    login = request.url.path in {"/api/auth/login", "/api/auth/register"}
     try:
         count = ratelimit.hit(f"{'login' if login else 'api'}:{peer}")
     except redis.RedisError:

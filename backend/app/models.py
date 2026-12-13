@@ -41,6 +41,11 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16))
     profile_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    privacy_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    privacy_accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Membership(Base):

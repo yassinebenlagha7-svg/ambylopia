@@ -7,4 +7,4 @@ COPY . .
 USER 10001
 EXPOSE 8000
 # Proxy headers are trusted from FORWARDED_ALLOW_IPS (set by the deployment).
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--no-server-header"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--no-server-header", "--no-access-log"]

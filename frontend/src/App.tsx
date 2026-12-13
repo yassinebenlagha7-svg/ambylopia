@@ -297,7 +297,7 @@ export default function App() {
         return LOCAL ? (
           <PrivacyCenter user={user} onGone={reset} />
         ) : (
-          <Privacy user={user} />
+          <Privacy user={user} onDeleted={reset} />
         );
       default:
         return <Dashboard {...common} go={go} />;

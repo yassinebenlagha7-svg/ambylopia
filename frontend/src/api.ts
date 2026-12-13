@@ -12,6 +12,11 @@ export type GameId =
 /** Static GitHub Pages build: the API runs in this browser (src/local/server.ts). */
 export const LOCAL = import.meta.env.VITE_BACKEND === "local";
 
+export interface AuthConfig {
+  registration: boolean;
+  privacy_version: string;
+}
+
 export interface User {
   id: string;
   username: string;

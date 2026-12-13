@@ -1,10 +1,37 @@
-import { useState } from "react";
-import { Download } from "lucide-react";
-import { api, type User } from "../api";
-import { Banner, Card, PageHead } from "../components/ui";
+import { useEffect, useState } from "react";
+import { Download, Trash2 } from "lucide-react";
+import { api, type AuthConfig, type User } from "../api";
+import { PrivacyNotice } from "../components/PrivacyNotice";
+import { Banner, Card, Dialog, PageHead } from "../components/ui";
 
-export default function Privacy({ user }: { user: User }) {
+export default function Privacy({
+  user,
+  onDeleted,
+}: {
+  user: User;
+  onDeleted: () => void;
+}) {
   const [error, setError] = useState("");
+  const [version, setVersion] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [password, setPassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  useEffect(() => {
+    api<AuthConfig>("/auth/config")
+      .then((c) => setVersion(c.privacy_version))
+      .catch(() => setVersion(""));
+  }, []);
+  const canDelete =
+    user.role === "parent" && !user.username.startsWith("demo-");
+  async function deleteAccount() {
+    setDeleteError("");
+    try {
+      await api("/auth/delete-account", "POST", { password });
+      onDeleted();
+    } catch (e) {
+      setDeleteError((e as Error).message);
+    }
+  }
   async function download() {
     setError("");
     try {
@@ -92,11 +119,63 @@ export default function Privacy({ user }: { user: User }) {
                   <Download size={18} aria-hidden="true" /> Export family data
                   (JSON)
                 </button>
+                {canDelete && (
+                  <>
+                    <h2>Delete account</h2>
+                    <p className="muted">
+                      Erase every child profile in Profiles first, then delete
+                      your account and family record permanently.
+                    </p>
+                    <button
+                      className="btn danger"
+                      onClick={() => setConfirming(true)}
+                    >
+                      <Trash2 size={18} aria-hidden="true" /> Delete my account
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
         </Card>
       </div>
+      <Card title="Privacy notice" className="section">
+        <PrivacyNotice version={version} />
+      </Card>
+      {confirming && (
+        <Dialog
+          title="Delete account permanently?"
+          onClose={() => setConfirming(false)}
+        >
+          <p>This cannot be undone. Enter your password to confirm.</p>
+          <div className="field" style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="delete-password">Password</label>
+            <input
+              id="delete-password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+          {deleteError && <Banner kind="error">{deleteError}</Banner>}
+          <div className="row" style={{ justifyContent: "flex-end" }}>
+            <button
+              className="btn secondary"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn danger"
+              disabled={password.length < 8}
+              onClick={() => void deleteAccount()}
+            >
+              Delete account
+            </button>
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }

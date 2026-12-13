@@ -507,3 +507,126 @@ def test_expired_session_is_rejected(client, login, owner_engine):
             text("UPDATE auth_sessions SET expires_at = now() - interval '1 minute'")
         )
     assert client.get("/api/auth/me").status_code == 401
+
+
+ORIGIN = {"Origin": "http://localhost:8080"}
+
+
+def _register(client, username, password="a-long-test-password", **extra):
+    version = client.get("/api/auth/config").json()["privacy_version"]
+    body = {
+        "username": username,
+        "password": password,
+        "privacy_version": version,
+        "accept_privacy": True,
+    }
+    body.update(extra)
+    return client.post("/api/auth/register", json=body, headers=ORIGIN)
+
+
+def test_parent_registration_creates_isolated_family(client):
+    config = client.get("/api/auth/config").json()
+    assert config["registration"] is True
+    response = _register(client, "new_parent_1")
+    assert response.status_code == 201, response.text
+    me = response.json()
+    assert me["role"] == "parent"
+    client.headers.update({**ORIGIN, "X-CSRF-Token": me["csrf"]})
+    # A brand-new family: no profiles, and the demo family's child is invisible.
+    assert client.get("/api/profiles").json() == []
+    created = client.post("/api/profiles", json={"nickname": "Milo Bear", "avatar": "bear"})
+    assert created.status_code == 201, created.text
+    assert [p["nickname"] for p in client.get("/api/profiles").json()] == ["Milo Bear"]
+    assert client.get("/api/subscription").json()["plan"] == "basic"
+    # The new account can sign in again with its password.
+    client.post("/api/auth/logout")
+    again = client.post(
+        "/api/auth/login",
+        json={"username": "new_parent_1", "password": "a-long-test-password"},
+        headers=ORIGIN,
+    )
+    assert again.status_code == 200
+
+
+def test_registration_rejections(client):
+    assert _register(client, "taken_name").status_code == 201
+    client.cookies.clear()
+    assert _register(client, "taken_name").status_code == 409
+    assert _register(client, "demo-parent2").status_code == 422
+    assert _register(client, "Bad Name").status_code == 422
+    assert _register(client, "shortpw", password="short").status_code == 422
+    assert _register(client, "pwuser", password="pwuser-secret-123").status_code == 422
+    assert _register(client, "noaccept", accept_privacy=False).status_code == 422
+    assert _register(client, "oldnotice", privacy_version="1999-01-01").status_code == 409
+    no_origin = client.post(
+        "/api/auth/register",
+        json={
+            "username": "no_origin",
+            "password": "a-long-test-password",
+            "privacy_version": "x",
+            "accept_privacy": True,
+        },
+    )
+    assert no_origin.status_code == 403
+
+
+def test_runtime_role_can_only_register_parents_through_the_function(owner_engine):
+    app_engine = create_engine(os.environ["DATABASE_URL"])
+    with app_engine.connect() as connection:
+        with pytest.raises(Exception, match="permission denied"):
+            connection.execute(
+                text(
+                    "INSERT INTO users (id, username, password_hash, role, enabled) "
+                    "VALUES ('x', 'sneaky_admin', 'h', 'admin', true)"
+                )
+            )
+        connection.rollback()
+        with pytest.raises(Exception, match="invalid password hash"):
+            connection.execute(text("SELECT register_parent('plainpw', 'not-a-hash', 'v')"))
+        connection.rollback()
+    with owner_engine.connect() as connection:
+        roles = connection.execute(
+            text("SELECT DISTINCT role FROM users WHERE created_at IS NOT NULL")
+        ).scalars()
+        assert set(roles) <= {"parent"}
+
+
+def test_registration_shares_the_strict_login_rate_limit(client):
+    statuses = [_register(client, f"flood_{i}").status_code for i in range(11)]
+    assert statuses[-1] == 429
+
+
+def test_parent_can_delete_own_account_after_erasing_profiles(client, owner_engine):
+    me = _register(client, "leaving_parent").json()
+    client.headers.update({**ORIGIN, "X-CSRF-Token": me["csrf"]})
+    profile = client.post("/api/profiles", json={"nickname": "Luna Owl", "avatar": "owl"}).json()
+    password = {"password": "a-long-test-password"}
+    assert client.post("/api/auth/delete-account", json=password).status_code == 409
+    assert client.delete(f"/api/profiles/{profile['id']}").status_code == 204
+    wrong = client.post("/api/auth/delete-account", json={"password": "wrong-password-1"})
+    assert wrong.status_code == 401
+    assert client.post("/api/auth/delete-account", json=password).status_code == 204
+    with owner_engine.connect() as connection:
+        left = connection.execute(
+            text("SELECT count(*) FROM users WHERE username = 'leaving_parent'")
+        ).scalar()
+        memberships = connection.execute(
+            text("SELECT count(*) FROM memberships WHERE user_id = :id"), {"id": me["id"]}
+        ).scalar()
+    assert (left, memberships) == (0, 0)
+    relogin = client.post(
+        "/api/auth/login",
+        json={"username": "leaving_parent", "password": "a-long-test-password"},
+        headers=ORIGIN,
+    )
+    assert relogin.status_code == 401
+    client.cookies.clear()
+    assert _register(client, "leaving_parent").status_code == 201  # name is free again
+
+
+def test_demo_and_non_parent_accounts_cannot_be_deleted(client, login):
+    login("demo-parent")
+    body = {"password": os.environ["DEMO_PASSWORD"]}
+    assert client.post("/api/auth/delete-account", json=body).status_code == 403
+    login("demo-clinician")
+    assert client.post("/api/auth/delete-account", json=body).status_code == 403
