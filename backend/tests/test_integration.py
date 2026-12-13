@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.main import app, cache
-from app.models import Consent, GameSession, Profile
+from app.models import Consent, ContrastChange, GameSession, Profile, TrainingSettings
 
 
 @pytest.fixture(scope="session")
@@ -195,7 +195,7 @@ def test_consent_session_validation_and_idempotency(client, profile_id):
     )
     data = client.get(f"{path}/analytics").json()
     assert data["sessions"] >= 1 and 0 <= data["accuracy"] <= 100
-    assert len(data["daily"]) == 7
+    assert len(data["daily"]) == 14
     client.post(f"{path}/consent", json={"granted": False})
 
 
@@ -319,3 +319,166 @@ def test_rls_rejects_clinician_writes_and_other_tenant_inserts(client, login):
         with pytest.raises(DBAPIError):
             db.flush()
         db.rollback()
+
+
+FINISH = {"hits": 0, "attempts": 0, "duration_seconds": 1, "reaction_ms": 0, "status": "completed"}
+
+
+def test_metrics_endpoint_is_unlimited_text(client):
+    client.get("/api/health")
+    response = client.get("/api/metrics")
+    assert response.status_code == 200
+    assert "amblyplay_requests_total" in response.text
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_settings_roles_and_isolation(client, login):
+    login()
+    pid = client.get("/api/profiles").json()[0]["id"]
+    path = f"/api/profiles/{pid}/settings"
+    defaults = client.get(path).json()
+    assert defaults["fellow_channel"] in {"red", "cyan"} and defaults["camera_features"] is False
+    assert client.patch(path, json={}).status_code == 422
+    assert client.patch(path, json={"fellow_contrast": 0.01}).status_code == 422
+    updated = client.patch(path, json={"daily_minutes_limit": 30, "red_gain": 0.8})
+    assert updated.status_code == 200 and updated.json()["daily_minutes_limit"] == 30
+    login("demo-clinician")
+    assert client.patch(path, json={"fellow_contrast": 0.45}).json()["fellow_contrast"] == 0.45
+    assert client.patch(path, json={"camera_features": True}).status_code == 403
+    assert client.patch(path, json={"daily_minutes_limit": 60}).status_code == 403
+    login("demo-child")
+    assert client.get(path).status_code == 200
+    assert client.patch(path, json={"fellow_contrast": 1.0}).status_code == 403
+    login("demo-other-parent")
+    assert client.get(path).status_code == 404
+    assert client.patch(path, json={"fellow_contrast": 1.0}).status_code == 404
+    login()
+    history = client.get(f"/api/profiles/{pid}/analytics").json()["contrast_history"]
+    assert history[0]["source"] == "clinician" and history[0]["current"] == 0.45
+
+
+def test_adaptive_contrast_step_is_applied_and_explained(client, profile_id, owner_engine):
+    base = f"/api/profiles/{profile_id}"
+    client.post(f"{base}/consent", json={"granted": True})
+    client.patch(
+        f"{base}/settings",
+        json={"contrast_mode": "adaptive", "fellow_contrast": 0.3, "daily_minutes_limit": 60},
+    )
+    started = client.post(f"{base}/sessions", json={"game": "star-catcher", "difficulty": 1})
+    assert started.status_code == 201, started.text
+    assert started.json()["settings"]["fellow_contrast"] == 0.3
+    sid = started.json()["id"]
+    heatmap = {"hits": [18] + [0] * 11, "misses": [0, 2] + [0] * 10}
+    result = client.post(
+        f"/api/sessions/{sid}/finish",
+        json={**FINISH, "hits": 18, "attempts": 20, "heatmap": heatmap},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["contrast"]["current"] == 0.4
+    assert client.get(f"{base}/settings").json()["fellow_contrast"] == 0.4
+    data = client.get(f"{base}/analytics").json()
+    assert data["contrast_history"][0]["source"] == "adaptive"
+    assert "90%" in data["contrast_history"][0]["reason"]
+    assert data["heatmap"]["cells"][0]["hits"] >= 18
+    with Session(owner_engine) as db:
+        stored = db.get(GameSession, sid)
+        assert stored is not None and stored.fellow_contrast == 0.3
+        changes = db.scalars(select(ContrastChange).where(ContrastChange.session_id == sid)).all()
+        assert len(changes) == 1
+    client.patch(f"{base}/settings", json={"contrast_mode": "manual"})
+    sid = client.post(f"{base}/sessions", json={"game": "glow-finder", "difficulty": 1}).json()[
+        "id"
+    ]
+    result = client.post(
+        f"/api/sessions/{sid}/finish",
+        json={**FINISH, "hits": 20, "attempts": 20, "metrics": {"contrast_threshold": 0.2}},
+    )
+    assert result.json()["contrast"] is None
+    assert client.get(f"{base}/settings").json()["fellow_contrast"] == 0.4
+
+
+def test_engagement_requires_parent_camera_permission(client, profile_id):
+    base = f"/api/profiles/{profile_id}"
+    client.post(f"{base}/consent", json={"granted": True})
+    client.patch(f"{base}/settings", json={"camera_features": False})
+    engagement = {
+        "face_present_ratio": 0.92,
+        "too_close_ratio": 0.05,
+        "median_distance_cm": 58,
+        "auto_pauses": 1,
+        "samples": 300,
+    }
+    sid = client.post(f"{base}/sessions", json={"game": "comet-tracker", "difficulty": 1}).json()[
+        "id"
+    ]
+    payload = {**FINISH, "status": "abandoned", "engagement": engagement}
+    assert client.post(f"/api/sessions/{sid}/finish", json=payload).status_code == 403
+    client.patch(f"{base}/settings", json={"camera_features": True})
+    assert client.post(f"/api/sessions/{sid}/finish", json=payload).status_code == 200
+    client.patch(f"{base}/settings", json={"camera_features": False})
+
+
+def test_daily_play_limit_blocks_new_rounds(client, login, owner_engine):
+    login("demo-other-parent")
+    pid = client.get("/api/profiles").json()[0]["id"]
+    base = f"/api/profiles/{pid}"
+    client.post(f"{base}/consent", json={"granted": True})
+    client.patch(f"{base}/settings", json={"daily_minutes_limit": 5})
+    with Session(owner_engine) as db:
+        profile = db.get(Profile, pid)
+        assert profile is not None
+        db.add(
+            GameSession(
+                tenant_id=profile.tenant_id,
+                profile_id=pid,
+                game="star-catcher",
+                difficulty=1,
+                duration_seconds=300,
+                status="completed",
+            )
+        )
+        db.commit()
+    blocked = client.post(f"{base}/sessions", json={"game": "star-catcher", "difficulty": 1})
+    assert blocked.status_code == 409 and "Today's play time" in blocked.json()["detail"]
+    client.patch(f"{base}/settings", json={"daily_minutes_limit": 60})
+    assert (
+        client.post(f"{base}/sessions", json={"game": "star-catcher", "difficulty": 1}).status_code
+        == 201
+    )
+
+
+def test_training_tables_enforce_rls(client, login):
+    parent = login()
+    own = client.get("/api/profiles").json()[0]["id"]
+    other_parent = login("demo-other-parent")
+    other = client.get("/api/profiles").json()[0]["id"]
+    app_engine = create_engine(os.environ["DATABASE_URL"])
+    with Session(app_engine) as db:
+        assert db.scalars(select(TrainingSettings)).all() == []
+        db.execute(text("SELECT set_config('app.user_id', :id, true)"), {"id": parent["id"]})
+        visible = {row.profile_id for row in db.scalars(select(TrainingSettings)).all()}
+        assert own in visible and other not in visible
+        db.rollback()
+    with Session(app_engine) as db:
+        db.execute(text("SELECT set_config('app.user_id', :id, true)"), {"id": other_parent["id"]})
+        hidden = db.get(TrainingSettings, own)
+        assert hidden is None
+        db.rollback()
+
+
+def test_erasure_removes_training_data(client, login, owner_engine):
+    login()
+    pid = client.post("/api/profiles", json={"nickname": "Milo Bear", "avatar": "bear"}).json()[
+        "id"
+    ]
+    client.patch(f"/api/profiles/{pid}/settings", json={"fellow_contrast": 0.6})
+    export = client.get("/api/export").json()
+    assert any(
+        p["id"] == pid and p["settings"]["fellow_contrast"] == 0.6 for p in export["profiles"]
+    )
+    assert client.delete(f"/api/profiles/{pid}").status_code == 204
+    with Session(owner_engine) as db:
+        assert db.get(TrainingSettings, pid) is None
+        assert (
+            db.scalars(select(ContrastChange).where(ContrastChange.profile_id == pid)).all() == []
+        )

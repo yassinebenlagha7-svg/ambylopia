@@ -1,7 +1,23 @@
+"""SQLAlchemy models.
+
+The schema itself is owned by Alembic migrations (``migrations/versions``); these
+classes describe it for the ORM and must be kept in step with new migrations.
+"""
+
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -63,6 +79,23 @@ class Consent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class TrainingSettings(Base):
+    """Per-profile display calibration, dichoptic contrast and safety limits (migration 0003)."""
+
+    __tablename__ = "training_settings"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    red_gain: Mapped[float] = mapped_column(Float, default=1.0)
+    cyan_gain: Mapped[float] = mapped_column(Float, default=1.0)
+    fellow_channel: Mapped[str] = mapped_column(String(8), default="cyan")
+    contrast_mode: Mapped[str] = mapped_column(String(8), default="adaptive")
+    fellow_contrast: Mapped[float] = mapped_column(Float, default=0.3)
+    daily_minutes_limit: Mapped[int] = mapped_column(Integer, default=20)
+    camera_features: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class GameSession(Base):
     __tablename__ = "game_sessions"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -77,6 +110,26 @@ class GameSession(Base):
     status: Mapped[str] = mapped_column(String(16), default="started")
     reaction_ms: Mapped[float] = mapped_column(Float, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    # Added in migration 0003; NULL for sessions recorded before it.
+    fellow_contrast: Mapped[float | None] = mapped_column(Float, nullable=True)
+    heatmap: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    engagement: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    metrics: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class ContrastChange(Base):
+    """Audit trail of every fellow-eye contrast change and its explanation (migration 0003)."""
+
+    __tablename__ = "contrast_changes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id"), index=True)
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    previous: Mapped[float] = mapped_column(Float)
+    current: Mapped[float] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(12))
+    reason: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class Subscription(Base):
@@ -93,5 +146,5 @@ class AuditEvent(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     actor_id: Mapped[str] = mapped_column(String(36), index=True)
     action: Mapped[str] = mapped_column(String(64))
-    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

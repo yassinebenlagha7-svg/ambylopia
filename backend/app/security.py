@@ -10,6 +10,7 @@ from app.config import settings
 from app.db import get_db, set_identity
 from app.models import AuthSession, User
 
+COOKIE = "ambly_session"
 passwords = PasswordHash.recommended()
 DUMMY_HASH = passwords.hash(secrets.token_urlsafe(24))
 
@@ -19,7 +20,7 @@ def token_hash(value: str) -> str:
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    raw = request.cookies.get("ambly_session", "")
+    raw = request.cookies.get(COOKIE, "")
     session = db.get(AuthSession, token_hash(raw)) if raw else None
     if not session or session.expires_at <= datetime.now(UTC):
         raise HTTPException(401, "Sign in to continue")
