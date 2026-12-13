@@ -1,0 +1,362 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: amblyplay
+  labels:
+    app: amblyplay
+    environment: production
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: amblyplay-secrets
+  namespace: amblyplay
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: "changeme"
+  APP_DB_PASSWORD: "changeme"
+  DEMO_PASSWORD: "changeme-demo-password-1234567890123456"
+  MINIO_PASSWORD: "changeme-minio-password"
+  MINIO_SECRET_KEY: "changeme-minio-secret"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: amblyplay-config
+  namespace: amblyplay
+data:
+  ALLOWED_ORIGIN: "https://amblyplay.example.com"
+  SECURE_COOKIES: "true"
+  MINIO_ENDPOINT: "minio:9000"
+  MINIO_BUCKET: "amblyplay-exports"
+  MINIO_USE_SSL: "false"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: amblyplay-api
+  namespace: amblyplay
+  labels:
+    app: amblyplay
+    component: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: amblyplay
+      component: api
+  template:
+    metadata:
+      labels:
+        app: amblyplay
+        component: api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+      - name: api
+        image: amblyplay/api:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        envFrom:
+        - secretRef:
+            name: amblyplay-secrets
+        - configMapRef:
+            name: amblyplay-config
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "256Mi"
+          limits:
+            cpu: "1000m"
+            memory: "512Mi"
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /api/ready
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: amblyplay-api
+  namespace: amblyplay
+  labels:
+    app: amblyplay
+    component: api
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8000
+    targetPort: 8000
+    protocol: TCP
+    name: http
+  selector:
+    app: amblyplay
+    component: api
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: amblyplay-web
+  namespace: amblyplay
+  labels:
+    app: amblyplay
+    component: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: amblyplay
+      component: web
+  template:
+    metadata:
+      labels:
+        app: amblyplay
+        component: web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+      - name: web
+        image: amblyplay/web:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "256Mi"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: nginx-cache
+          mountPath: /var/cache/nginx
+        - name: nginx-run
+          mountPath: /var/run
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      - name: nginx-cache
+        emptyDir: {}
+      - name: nginx-run
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: amblyplay-web
+  namespace: amblyplay
+  labels:
+    app: amblyplay
+    component: web
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: amblyplay
+    component: web
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: amblyplay-minio
+  namespace: amblyplay
+  labels:
+    app: amblyplay
+    component: minio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: amblyplay
+      component: minio
+  template:
+    metadata:
+      labels:
+        app: amblyplay
+        component: minio
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+      - name: minio
+        image: minio/minio:latest
+        imagePullPolicy: IfNotPresent
+        args: ["server", "/data", "--console-address", ":9001"]
+        ports:
+        - containerPort: 9000
+          name: api
+        - containerPort: 9001
+          name: console
+        envFrom:
+        - secretRef:
+            name: amblyplay-secrets
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "512Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+        livenessProbe:
+          httpGet:
+            path: /minio/health/live
+            port: 9000
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: amblyplay-minio-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: amblyplay-minio
+  namespace: amblyplay
+  labels:
+    app: amblyplay
+    component: minio
+spec:
+  type: ClusterIP
+  ports:
+  - port: 9000
+    targetPort: 9000
+    protocol: TCP
+    name: api
+  - port: 9001
+    targetPort: 9001
+    protocol: TCP
+    name: console
+  selector:
+    app: amblyplay
+    component: minio
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: amblyplay-minio-pvc
+  namespace: amblyplay
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: amblyplay-ingress
+  namespace: amblyplay
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "16k"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
+spec:
+  tls:
+  - hosts:
+    - amblyplay.example.com
+    secretName: amblyplay-tls
+  rules:
+  - host: amblyplay.example.com
+    http:
+      paths:
+      - path: /api/
+        pathType: Prefix
+        backend:
+          service:
+            name: amblyplay-api
+            port:
+              number: 8000
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: amblyplay-web
+            port:
+              number: 8080

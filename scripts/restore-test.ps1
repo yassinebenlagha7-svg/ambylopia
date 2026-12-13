@@ -4,6 +4,7 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $projectRoot
 $resolvedBackup = (Resolve-Path -LiteralPath $BackupPath).Path
 if ([IO.Path]::GetExtension($resolvedBackup) -ne '.dump') { throw 'Expected a pg_dump .dump archive' }
+
 # Always restore into a new isolated database. Never drop or overwrite persistent environments.
 $recoveryDatabase = 'amblyplay_recovery_' + (Get-Date -Format 'yyyyMMddHHmmss')
 docker compose cp $resolvedBackup db:/tmp/amblyplay-restore.dump

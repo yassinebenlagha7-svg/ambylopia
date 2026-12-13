@@ -1,7 +1,7 @@
 {
   "name": "amblyplay",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -15,10 +15,15 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "latest",
+    "i18next": "^23.16.0",
     "lucide-react": "latest",
     "phaser": "^3.90.0",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "react-i18next": "^15.0.0",
+    "recharts": "^2.12.0",
+    "webgazer": "^3.0.0",
+    "zustand": "^4.5.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
@@ -35,6 +40,7 @@
     "typescript": "latest",
     "typescript-eslint": "latest",
     "vite": "latest",
+    "vite-plugin-pwa": "latest",
     "vitest": "latest"
   }
 }

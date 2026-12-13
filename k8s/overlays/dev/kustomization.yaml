@@ -1,0 +1,63 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: amblyplay-dev
+
+resources:
+- ../../base
+
+namePrefix: dev-
+
+commonLabels:
+  environment: dev
+
+patches:
+- patch: |-
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: amblyplay-api
+    spec:
+      replicas: 1
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/requests/cpu
+      value: "100m"
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/requests/memory
+      value: "128Mi"
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/limits/cpu
+      value: "500m"
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/limits/memory
+      value: "256Mi"
+  target:
+    kind: Deployment
+    labelSelector: component=api
+
+- patch: |-
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: amblyplay-web
+    spec:
+      replicas: 1
+  target:
+    kind: Deployment
+    labelSelector: component=web
+
+configMapGenerator:
+- name: amblyplay-config
+  behavior: merge
+  literals:
+  - ALLOWED_ORIGIN=http://localhost:8080
+  - SECURE_COOKIES=false
+  - MINIO_ENDPOINT=minio:9000
+  - MINIO_BUCKET=amblyplay-exports
+  - MINIO_USE_SSL=false
+
+images:
+- name: amblyplay/api
+  newTag: dev
+- name: amblyplay/web
+  newTag: dev

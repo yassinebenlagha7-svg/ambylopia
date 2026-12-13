@@ -18,12 +18,29 @@ services:
     restart: unless-stopped
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
     ports: ["127.0.0.1:56379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: amblyplay
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?Run scripts/setup.ps1}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 5
     restart: unless-stopped
   migrate:
     build: ./backend
@@ -39,11 +56,17 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://amblyapp:${APP_DB_PASSWORD}@db:5432/amblyplay
       REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: amblyplay
+      MINIO_SECRET_KEY: ${MINIO_PASSWORD}
+      MINIO_BUCKET: amblyplay-exports
+      MINIO_USE_SSL: "false"
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
       SECURE_COOKIES: ${SECURE_COOKIES:-false}
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/ready')"]
       interval: 15s
@@ -65,3 +88,4 @@ services:
     restart: unless-stopped
 volumes:
   pgdata:
+  minio-data:

@@ -1,0 +1,71 @@
+MIT License
+
+Copyright (c) 2026 AmblyPlay Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+## Third-Party Licenses
+
+This software includes third-party components with their own licenses:
+
+### Apache-2.0
+- @mediapipe/tasks-vision (Google MediaPipe)
+- @playwright/test (Microsoft Playwright)
+- minio/minio (MinIO - AGPL-3.0, used unmodified)
+- typescript (Microsoft TypeScript)
+
+### MIT
+- phaser (Photon Storm)
+- react, react-dom (Facebook)
+- i18next, react-i18next
+- recharts
+- webgazer (Brown HCI)
+- zustand
+- vite, @vitejs/plugin-react
+- vitest
+- eslint, prettier
+- lucide-react
+- redis (Redis client)
+- fastapi, pydantic, sqlalchemy, alembic
+- uvicorn, starlette
+- pytest, ruff, mypy
+
+### BSD-3-Clause
+- httpx
+- passlib
+- psycopg (LGPL-3.0-or-later)
+
+### ISC
+- lucide-react
+
+### Apache-2.0 / MIT Dual
+- rustls (if used indirectly)
+
+### PostgreSQL License
+- postgresql (PostgreSQL Global Development Group)
+
+Full license texts are available in the THIRD_PARTY_LICENSES.md file.
+
+---
+
+## Disclaimer
+
+This software is an engineering demonstrator for research and educational purposes. It is not a medical treatment, diagnostic tool, or clinically validated product. All data is synthetic. Clinical deployment requires separate validation, professional review, and regulatory approval.

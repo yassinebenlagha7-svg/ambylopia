@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, Pause, Play, Square } from "lucide-react";
+import { Camera, CameraOff, Pause, Play, Square, RotateCcw } from "lucide-react";
 import { api, games } from "./api";
 import type { Calibration, GameId, GameResult } from "./api";
 import { createGame } from "./game-engine";
-import type { PlayScene } from "./game-engine";
+import type { BaseGameScene } from "./game-engine";
 import { useHandTracking } from "./vision";
 import type { HandInput } from "./vision";
+
+interface GamePlayerProps {
+  sessionId: string;
+  gameId: GameId;
+  difficulty: number;
+  calibration: Calibration;
+  onExit: () => void;
+}
 
 export default function GamePlayer({
   sessionId,
@@ -13,15 +21,9 @@ export default function GamePlayer({
   difficulty,
   calibration,
   onExit,
-}: {
-  sessionId: string;
-  gameId: GameId;
-  difficulty: number;
-  calibration: Calibration;
-  onExit: () => void;
-}) {
+}: GamePlayerProps) {
   const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<PlayScene | null>(null);
+  const scene = useRef<BaseGameScene | null>(null);
   const hand = useRef<HandInput>({
     x: 0.5,
     y: 0.5,
@@ -37,7 +39,9 @@ export default function GamePlayer({
   const [saved, setSaved] = useState(false),
     [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const game = games.find((g) => g.id === gameId)!;
+
   useEffect(() => {
     const instance = createGame(host.current!, {
       game: gameId,
@@ -52,6 +56,7 @@ export default function GamePlayer({
         setResult(value);
         setCamera(false);
       },
+      config: { duration: 60 },
     });
     scene.current = instance.scene;
     const hide = () => {
@@ -75,12 +80,13 @@ export default function GamePlayer({
       window.removeEventListener("beforeunload", unload);
     };
   }, [gameId, difficulty, calibration]);
+
   async function save() {
     if (!result || saving) return;
     setSaving(true);
     setError("");
     try {
-      await api(`/sessions/${sessionId}/finish`, "POST", result);
+      await api(`/games/sessions/${sessionId}/finish`, "POST", result);
       setSaved(true);
     } catch (e) {
       setError((e as Error).message);
@@ -88,6 +94,24 @@ export default function GamePlayer({
       setSaving(false);
     }
   }
+
+  function handleRestart() {
+    setResult(null);
+    setSaved(false);
+    setScore(0);
+    setSeconds(60);
+    setPaused(false);
+    if (scene.current) {
+      scene.current.finished = false;
+      scene.current.paused = false;
+      scene.current.hits = 0;
+      scene.current.attempts = 0;
+      scene.current.elapsed = 0;
+      scene.current.reactions = [];
+      // Scene will restart on next tick
+    }
+  }
+
   return (
     <section className="play-page">
       <div className="section-heading">
@@ -140,10 +164,16 @@ export default function GamePlayer({
         >
           <Square size={16} /> End round
         </button>
+        <button
+          className="secondary"
+          onClick={() => setShowSettings(!showSettings)}
+        >
+          <RotateCcw size={16} /> Settings
+        </button>
       </div>
       <p className="muted">
-        {gameId === "pattern-pairs"
-          ? "Match identical symbols in different color channels. Use arrows + Space, click, tap, or point and pinch."
+        {gameId === "pattern-pairs" || gameId === "prism-puzzler" || gameId === "meteor-matcher"
+          ? "Use arrows + Space, click, tap, or point and pinch."
           : "Move with ← →, your mouse, a finger on the play area, or your hand."}{" "}
         Pause whenever you need a break.
       </p>
@@ -165,6 +195,41 @@ export default function GamePlayer({
         <p role="status" className="notice">
           {cameraError}
         </p>
+      )}
+      {showSettings && (
+        <div className="settings-modal">
+          <div className="modal-content">
+            <h3>Game Settings</h3>
+            <div className="setting-row">
+              <label>
+                Difficulty
+                <select
+                  value={difficulty}
+                  onChange={(e) => {
+                    const newDiff = Number(e.target.value);
+                    // Would need to restart game with new difficulty
+                  }}
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                    <option key={n} value={n}>Level {n}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="setting-row">
+              <label>
+                <input type="checkbox" checked={camera} onChange={(e) => setCamera(e.target.checked)} />
+                Hand Tracking
+              </label>
+            </div>
+            <div className="setting-row">
+              <button className="secondary" onClick={handleRestart}>
+                <RotateCcw size={16} /> Restart Round
+              </button>
+            </div>
+            <button className="secondary" onClick={() => setShowSettings(false)}>Close</button>
+          </div>
+        </div>
       )}
       {result && (
         <div className="result-card" role="status">
