@@ -4,52 +4,64 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+    env:
+      SEED_DEMO_HISTORY: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/requirements-dev.txt
       - name: Generate ephemeral CI secrets
         shell: pwsh
         run: ./scripts/setup.ps1
       - name: Install dependencies
         run: |
-          pip install -r backend/requirements.txt
+          pip install -r backend/requirements-dev.txt
           npm ci --prefix frontend
-          node scripts/prepare-assets.mjs
-      - name: Static checks and unit tests
+          cd frontend && node scripts/prepare-assets.mjs
+      - name: Backend static checks
+        working-directory: backend
         run: |
-          cd backend
           ruff check app migrations tests
           ruff format --check app migrations tests
           mypy app
-          cd ../frontend
+      - name: Frontend static checks, unit tests and build
+        working-directory: frontend
+        run: |
           npm run format:check
           npm run lint
-          npm run build
           npm test
-      - name: Start complete deployment
-        run: docker compose up --build -d --wait --wait-timeout 180
-      - name: Real PostgreSQL integration tests
-        run: cd backend && python -m pytest -q
-      - name: Browser workflows
+          npm run build
+      - name: Dependency audits
         run: |
-          cd frontend
+          npm audit --prefix frontend --audit-level=high
+          pipx run pip-audit -r backend/requirements.txt
+      - name: Start complete deployment
+        run: docker compose up --build -d --wait --wait-timeout 240
+      - name: API and PostgreSQL integration tests (separate amblyplay_test database)
+        working-directory: backend
+        run: python -m pytest -q
+      - name: Browser workflows, accessibility scans and screenshots
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://localhost:8080
+        run: |
           npx playwright install --with-deps chromium
           npm run test:e2e
-      - name: Dependency audit
-        run: npm audit --prefix frontend --audit-level=high
       - name: Preserve test evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -58,9 +70,10 @@ jobs:
           path: |
             frontend/playwright-report
             frontend/test-results
+            docs/screenshots
       - name: Service diagnostics
         if: failure()
         run: docker compose logs --tail 100
       - name: Stop services
         if: always()
-        run: docker compose stop
+        run: docker compose down --volumes

@@ -6,9 +6,10 @@ Two independent controls are adapted from game performance only:
 * **Fellow-eye contrast** (0.1-1.0): in dichoptic play, elements shown to the
   fellow (stronger) eye are rendered at reduced contrast so that the amblyopic eye
   contributes to the task. As performance holds up, the fellow-eye contrast is raised
-  towards binocular balance. This mirrors the structure of published binocular game
-  protocols (e.g. Li et al. 2013; Kelly et al. 2016, where fellow-eye contrast started
-  at 20 % and increased in 10 % steps), but the step sizes and thresholds here are
+  towards binocular balance. This follows the contrast-rebalanced dichoptic design
+  described by Hess, Mansouri & Thompson (2010) and Li et al. (2013) and used in
+  binocular game trials (Kelly et al. 2016; Holmes et al. 2016), but the start value,
+  step sizes and thresholds here are
   engineering defaults, *not* a clinically validated prescription.
 
 Neither rule infers anything about health; they only react to in-game accuracy.

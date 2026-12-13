@@ -34,8 +34,15 @@ GAMES = ["star-catcher", "orbit-breaker", "pattern-pairs", "glow-finder", "comet
 def synthetic_history(db: Session, profile: Profile, parent: User, settings: TrainingSettings):
     """Plausible-looking but entirely generated rounds, with adaptive contrast applied."""
     rng = random.Random(2209)
-    db.add(Consent(tenant_id=profile.tenant_id, profile_id=profile.id, granted=True,
-                   actor_id=parent.id, created_at=now() - timedelta(days=15)))
+    db.add(
+        Consent(
+            tenant_id=profile.tenant_id,
+            profile_id=profile.id,
+            granted=True,
+            actor_id=parent.id,
+            created_at=now() - timedelta(days=15),
+        )
+    )
     contrast = settings.fellow_contrast
     for day in range(14, 0, -1):
         if rng.random() < 0.2:
@@ -52,23 +59,39 @@ def synthetic_history(db: Session, profile: Profile, parent: User, settings: Tra
                 cell = rng.randrange(HEATMAP_CELLS)
                 (hit_cells if i < hits else miss_cells)[cell] += 1
             session = GameSession(
-                tenant_id=profile.tenant_id, profile_id=profile.id, game=game,
-                difficulty=min(5, 1 + (14 - day) // 4), hits=hits, attempts=attempts,
-                duration_seconds=60, status="completed", reaction_ms=rng.uniform(450, 900),
-                created_at=when, fellow_contrast=contrast,
+                tenant_id=profile.tenant_id,
+                profile_id=profile.id,
+                game=game,
+                difficulty=min(5, 1 + (14 - day) // 4),
+                hits=hits,
+                attempts=attempts,
+                duration_seconds=60,
+                status="completed",
+                reaction_ms=rng.uniform(450, 900),
+                created_at=when,
+                fellow_contrast=contrast,
                 heatmap={"hits": hit_cells, "misses": miss_cells},
                 metrics={"contrast_threshold": round(max(0.05, 0.4 - (14 - day) * 0.02), 2)}
-                if game == "glow-finder" else None,
+                if game == "glow-finder"
+                else None,
             )
             session.score = hits * 10 * session.difficulty
             db.add(session)
             db.flush()
             step = next_fellow_contrast(contrast, hits, attempts)
             if step.changed:
-                db.add(ContrastChange(
-                    tenant_id=profile.tenant_id, profile_id=profile.id, session_id=session.id,
-                    previous=step.previous, current=step.current, source="adaptive",
-                    reason=step.reason, created_at=when))
+                db.add(
+                    ContrastChange(
+                        tenant_id=profile.tenant_id,
+                        profile_id=profile.id,
+                        session_id=session.id,
+                        previous=step.previous,
+                        current=step.current,
+                        source="adaptive",
+                        reason=step.reason,
+                        created_at=when,
+                    )
+                )
                 contrast = step.current
     settings.fellow_contrast = contrast
 

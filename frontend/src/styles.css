@@ -39,7 +39,8 @@
     "Helvetica Neue", Arial, sans-serif;
   --sidebar: 256px;
 }
-@media (prefers-color-scheme: dark) {
+/* Dark tokens apply on screen only, so printed reports are always light. */
+@media screen and (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
     --bg: #0c1018;
@@ -67,31 +68,33 @@
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
   }
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0c1018;
-  --surface: #141a25;
-  --surface-2: #1b2230;
-  --surface-3: #252e3f;
-  --ink: #eef1f7;
-  --ink-2: #a6afc0;
-  --ink-3: #8a93a6;
-  --line: #263043;
-  --primary: #8597ff;
-  --primary-ink: #0c1018;
-  --primary-soft: #1f2747;
-  --accent: #ff8f73;
-  --accent-soft: #3a2420;
-  --accent-ink: #ffb19c;
-  --good-ink: #5fd774;
-  --good-soft: #15301b;
-  --warn-ink: #f6c453;
-  --warn-soft: #362a10;
-  --bad-ink: #ff8b8b;
-  --bad-soft: #3a1b1d;
-  --series-1: #338ced;
-  --grid: #222b3c;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0c1018;
+    --surface: #141a25;
+    --surface-2: #1b2230;
+    --surface-3: #252e3f;
+    --ink: #eef1f7;
+    --ink-2: #a6afc0;
+    --ink-3: #8a93a6;
+    --line: #263043;
+    --primary: #8597ff;
+    --primary-ink: #0c1018;
+    --primary-soft: #1f2747;
+    --accent: #ff8f73;
+    --accent-soft: #3a2420;
+    --accent-ink: #ffb19c;
+    --good-ink: #5fd774;
+    --good-soft: #15301b;
+    --warn-ink: #f6c453;
+    --warn-soft: #362a10;
+    --bad-ink: #ff8b8b;
+    --bad-soft: #3a1b1d;
+    --series-1: #338ced;
+    --grid: #222b3c;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  }
 }
 
 *,
