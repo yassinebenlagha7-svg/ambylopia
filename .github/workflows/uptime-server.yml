@@ -1,0 +1,34 @@
+name: Uptime check (server)
+# Free external monitoring: probes the public site every 15 minutes from GitHub's
+# network. A failed run triggers GitHub's normal failure e-mail to the repository
+# owner; the run history doubles as an availability record for the project report.
+# Set the repository variable PUBLIC_URL (e.g. https://amblyplay.app) to enable it.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: vars.PUBLIC_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Readiness, HTTPS and security headers
+        env:
+          URL: ${{ vars.PUBLIC_URL }}
+        run: |
+          set -eu
+          for attempt in 1 2 3; do
+            if body=$(curl -fsS --max-time 15 "$URL/api/ready"); then break; fi
+            [ "$attempt" = 3 ] && { echo "::error::$URL/api/ready unreachable"; exit 1; }
+            sleep 20
+          done
+          echo "ready: $body"
+          echo "$body" | grep -q '"ready"'
+          headers=$(curl -fsSI --max-time 15 "$URL/")
+          echo "$headers" | grep -qi '^strict-transport-security:' || { echo "::error::HSTS missing"; exit 1; }
+          echo "$headers" | grep -qi '^content-security-policy:' || { echo "::error::CSP missing"; exit 1; }
+          start=$(date +%s%N); curl -fsS -o /dev/null --max-time 15 "$URL/"; end=$(date +%s%N)
+          echo "home page fetched in $(( (end - start) / 1000000 )) ms"

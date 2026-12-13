@@ -1,0 +1,7 @@
+[Unit]
+Description=Health watchdog for AmblyPlay containers
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+[Install]
+WantedBy=timers.target
