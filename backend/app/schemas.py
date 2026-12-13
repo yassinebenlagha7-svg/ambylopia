@@ -19,6 +19,24 @@ class Login(Input):
     password: str = Field(min_length=8, max_length=128)
 
 
+class Register(Input):
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9_-]+$")
+    password: str = Field(min_length=10, max_length=128)
+    # The exact privacy-notice version shown to the parent; must match the server's.
+    privacy_version: str = Field(min_length=1, max_length=32)
+    accept_privacy: Literal[True]
+
+    @model_validator(mode="after")
+    def password_differs_from_username(self) -> Self:
+        if self.username in self.password.lower():
+            raise ValueError("Password must not contain the username")
+        return self
+
+
+class DeleteAccount(Input):
+    password: str = Field(min_length=8, max_length=128)
+
+
 class ProfileInput(Input):
     # Fixed synthetic nicknames: the demonstrator must never hold a real child's name.
     nickname: Literal["Nova Fox", "Luna Owl", "Milo Bear", "Sunny Cat", "Cosmo Panda"]

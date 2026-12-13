@@ -1,0 +1,57 @@
+# Production overlay for a single small VM (1 GiB RAM + swap), used as:
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d
+# Differences from development:
+#  - prebuilt images from GHCR (built by GitHub Actions after CI passes), no local builds;
+#  - no host ports at all: the only way in is the outbound Cloudflare Tunnel;
+#  - HTTPS-only cookies and the public origin; memory limits; rotated logs.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  db:
+    ports: !reset []
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40",
+              "-c", "work_mem=2MB", "-c", "maintenance_work_mem=32MB"]
+    mem_limit: 256m
+    logging: *logging
+  redis:
+    ports: !reset []
+    command: ["redis-server", "--maxmemory", "24mb", "--save", "", "--maxmemory-policy", "noeviction"]
+    mem_limit: 48m
+    logging: *logging
+  migrate:
+    image: ${REGISTRY:-ghcr.io/yassinebenlagha7-svg}/amblyplay-api:${IMAGE_TAG:-main}
+    pull_policy: always
+    environment:
+      SEED_DEMO_HISTORY: ${SEED_DEMO_HISTORY:-true}
+    mem_limit: 256m
+    logging: *logging
+  api:
+    image: ${REGISTRY:-ghcr.io/yassinebenlagha7-svg}/amblyplay-api:${IMAGE_TAG:-main}
+    pull_policy: always
+    environment:
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:?Set ALLOWED_ORIGIN=https://your-domain in .env}
+      SECURE_COOKIES: "true"
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+    mem_limit: 256m
+    logging: *logging
+  web:
+    image: ${REGISTRY:-ghcr.io/yassinebenlagha7-svg}/amblyplay-web:${IMAGE_TAG:-main}
+    pull_policy: always
+    ports: !reset []
+    mem_limit: 64m
+    logging: *logging
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.0
+    command: ["tunnel", "--no-autoupdate", "run", "--url", "http://web:8080"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in .env}
+    depends_on:
+      web: {condition: service_started}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *logging

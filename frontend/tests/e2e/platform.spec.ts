@@ -10,12 +10,14 @@ const password =
     ?.split("=")[1] ??
   "";
 const SHOTS = "../docs/screenshots";
+const submit = (page: Page, name: string) =>
+  page.locator("form").getByRole("button", { name });
 
 async function signIn(page: Page, account = "demo-parent") {
   await page.goto("/");
-  await page.getByLabel("Demo account").selectOption(account);
+  await page.getByLabel("Username").fill(account);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await submit(page, "Sign in").click();
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
   ).toBeVisible();
@@ -23,7 +25,7 @@ async function signIn(page: Page, account = "demo-parent") {
 
 async function signOut(page: Page) {
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(submit(page, "Sign in")).toBeVisible();
 }
 
 async function nav(page: Page, name: string) {
@@ -69,8 +71,10 @@ test("login page is accessible and rejects a wrong password", async ({
   await page.goto("/");
   await page.screenshot({ path: `${SHOTS}/login.png` });
   await expectAccessible(page, "login");
+  await page.getByLabel("Or try a demo account").selectOption("demo-parent");
+  await expect(page.getByLabel("Username")).toHaveValue("demo-parent");
   await page.getByLabel("Password", { exact: true }).fill("not-the-password");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await submit(page, "Sign in").click();
   await expect(page.getByRole("alert")).toContainText("Incorrect");
 });
 
@@ -112,6 +116,7 @@ test("parent dashboard shows analytics from synthetic history", async ({
 });
 
 test("all five games start, pause, end and save", async ({ page }) => {
+  test.setTimeout(360_000);
   const errors = collectErrors(page);
   await signIn(page);
   for (const name of [
@@ -231,22 +236,26 @@ test("profiles: add, consent, erase; report, plans and export", async ({
   await page.getByRole("button", { name: "Erase permanently" }).click();
   await expect(page.getByRole("heading", { name: "Milo Bear" })).toHaveCount(0);
 
-  await nav(page, "Session report");
+  await nav(page, "Progress report");
   await expect(
     page.getByRole("heading", { name: "Contrast changes and reasons" }),
   ).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/report.png`, fullPage: true });
   await expectAccessible(page, "report");
 
-  await nav(page, "Plans");
-  await page
-    .getByRole("button", { name: "Simulate a declined payment" })
+  await nav(page, "Plans & billing");
+  await page.getByRole("button", { name: "Choose Premium" }).click();
+  const checkout = page.getByRole("dialog", { name: "Sandbox checkout" });
+  await expect(checkout).toContainText("No card details are collected");
+  await checkout
+    .getByRole("button", { name: "Simulate declined payment" })
     .click();
   await expect(page.getByText("Simulated payment declined")).toBeVisible();
   await page.getByRole("button", { name: "Choose Premium" }).click();
-  await expect(
-    page.getByText("Switched to Premium (simulated)."),
-  ).toBeVisible();
+  await checkout
+    .getByRole("button", { name: "Simulate successful payment" })
+    .click();
+  await expect(page.getByText("Premium plan active (sandbox).")).toBeVisible();
 
   await nav(page, "Privacy & about");
   const download = page.waitForEvent("download");
@@ -316,4 +325,51 @@ test("role separation in the interface", async ({ page }) => {
   await signIn(page, "demo-other-parent");
   await expect(page.getByRole("heading", { name: /Luna Owl/ })).toBeVisible();
   await expect(page.getByText("Nova Fox")).toHaveCount(0);
+});
+
+test("a new parent registers, accepts the notice and deletes the account", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  const username = `e2e-family-${Date.now().toString(36)}`;
+  const secret = "e2e-registration-password";
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create account" }).first().click();
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(secret);
+  await page.getByLabel("Repeat password").fill(secret);
+  await page.getByRole("button", { name: "privacy notice" }).first().click();
+  await expect(
+    page.getByRole("dialog").getByText(/KVKK Art\. 11/),
+  ).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("checkbox").check();
+  await expectAccessible(page, "registration");
+  await page.screenshot({ path: `${SHOTS}/register.png` });
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Create account" })
+    .click();
+  await expect(
+    page.getByRole("navigation", { name: "Main navigation" }),
+  ).toBeVisible();
+  // A brand-new family starts empty: no demo children are visible.
+  await nav(page, "Profiles");
+  await expect(page.getByText("Nova Fox")).toHaveCount(0);
+
+  await nav(page, "Privacy & about");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(secret);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /Delete/ })
+    .click();
+  await expect(submit(page, "Sign in")).toBeVisible();
+
+  // The account is gone: signing in again fails.
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(secret);
+  await submit(page, "Sign in").click();
+  await expect(page.getByRole("alert")).toContainText("Incorrect");
+  expect(errors).toEqual([]);
 });

@@ -1,0 +1,7 @@
+[Unit]
+Description=AmblyPlay pull-based deployment
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/amblyplay/deploy/server/update.sh

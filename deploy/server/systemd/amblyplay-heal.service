@@ -1,0 +1,6 @@
+[Unit]
+Description=Restart unhealthy AmblyPlay containers
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'docker ps -q --filter health=unhealthy | xargs -r docker restart'

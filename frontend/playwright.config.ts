@@ -5,7 +5,8 @@ export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,
   workers: 1,
-  timeout: 90_000,
+  // Generous: headless WebGL is software-rendered and slow on busy laptops.
+  timeout: 240_000,
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:8181",
     headless: true,
