@@ -482,3 +482,28 @@ def test_erasure_removes_training_data(client, login, owner_engine):
         assert (
             db.scalars(select(ContrastChange).where(ContrastChange.profile_id == pid)).all() == []
         )
+
+
+def test_request_body_cap_and_chunked_bodies(client, login):
+    login()
+    big = {"nickname": "x" * 20_000}
+    response = client.post("/api/profiles", json=big)
+    assert response.status_code == 413
+
+    def chunks():
+        yield b'{"nickname": "Milo Bear"}'
+
+    response = client.post(
+        "/api/profiles", content=chunks(), headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 411
+
+
+def test_expired_session_is_rejected(client, login, owner_engine):
+    login()
+    assert client.get("/api/auth/me").status_code == 200
+    with owner_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE auth_sessions SET expires_at = now() - interval '1 minute'")
+        )
+    assert client.get("/api/auth/me").status_code == 401

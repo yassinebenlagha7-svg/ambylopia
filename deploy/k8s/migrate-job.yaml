@@ -1,0 +1,35 @@
+# Run once per release before rolling out the API (e.g. as a Helm/Argo pre-sync hook).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: amblyplay-migrate
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: amblyplay-api
+          command: ["sh", "-c", "alembic upgrade head && python -m app.seed"]
+          env:
+            - name: MIGRATION_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: amblyplay-secrets, key: MIGRATION_DATABASE_URL}}
+            - name: DEMO_PASSWORD
+              valueFrom: {secretKeyRef: {name: amblyplay-secrets, key: DEMO_PASSWORD}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+      volumes: [{name: tmp, emptyDir: {}}]

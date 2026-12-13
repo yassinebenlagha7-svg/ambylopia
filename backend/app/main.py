@@ -72,8 +72,11 @@ async def guard(request: Request, call_next):
     started = time.perf_counter()
     request_id = secrets.token_hex(8)
     length = request.headers.get("content-length", "0")
-    if length.isdigit() and int(length) > settings().max_body_bytes:
-        response: Response = JSONResponse({"detail": "Request too large"}, status_code=413)
+    if "chunked" in request.headers.get("transfer-encoding", "").lower():
+        # Bodies must declare their length so the size cap below cannot be bypassed.
+        response: Response = JSONResponse({"detail": "Length required"}, status_code=411)
+    elif not length.isdigit() or int(length) > settings().max_body_bytes:
+        response = JSONResponse({"detail": "Request too large"}, status_code=413)
     elif request.url.path not in UNLIMITED_PATHS and (
         limited := await run_in_threadpool(_limited, request)
     ):
