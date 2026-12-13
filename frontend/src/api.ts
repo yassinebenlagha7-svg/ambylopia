@@ -1,4 +1,6 @@
 /** Typed client for the AmblyPlay API. Mirrors backend/app/schemas.py and routers. */
+import type { Entitlement, PlanId } from "./plans";
+
 export type Role = "parent" | "child" | "clinician" | "admin";
 export type GameId =
   | "star-catcher"
@@ -7,18 +9,41 @@ export type GameId =
   | "glow-finder"
   | "comet-tracker";
 
+/** Static GitHub Pages build: the API runs in this browser (src/local/server.ts). */
+export const LOCAL = import.meta.env.VITE_BACKEND === "local";
+
 export interface User {
   id: string;
   username: string;
   role: Role;
   csrf: string;
+  demo?: boolean;
+  plan?: PlanId | null;
+  entitlements?: Entitlement[];
+  limit?: number;
 }
+
+export const can = (user: User, feature: Entitlement) =>
+  !LOCAL || (user.entitlements ?? []).includes(feature);
+
+export type AgeBand = "4-6" | "7-9" | "10-12" | "13+";
 
 export interface Profile {
   id: string;
   nickname: string;
   avatar: string;
   consent: boolean;
+  age_band?: AgeBand;
+  weaker_eye?: "left" | "right";
+  consent_version?: string | null;
+  consent_at?: string | null;
+}
+
+export interface TherapyPlan {
+  minutes_per_day: number;
+  days_per_week: number;
+  set_by: "default" | "parent" | "clinician";
+  updated_at: string;
 }
 
 export interface TrainingSettings {
@@ -104,12 +129,47 @@ export interface Analytics {
     created_at: string;
   }[];
   window: string;
+  adherence?: {
+    plan: TherapyPlan;
+    week: { date: string; minutes: number; met: boolean }[];
+    played_minutes: number;
+    planned_minutes: number;
+    adherence: number;
+    days_met: number;
+    days_missed: number;
+    last_played: string | null;
+  };
+  weekly?: {
+    week_start: string;
+    minutes: number;
+    rounds: number;
+    accuracy: number | null;
+  }[];
+  progress?: {
+    xp: number;
+    level: number;
+    level_progress: number;
+    xp_to_next: number;
+    daily_goal_minutes: number;
+    daily_goal_met: boolean;
+  };
+}
+
+export interface Invoice {
+  id: string;
+  item: string;
+  amount: number;
+  status: "paid" | "declined";
+  created_at: string;
 }
 
 export interface Subscription {
-  plan: "basic" | "premium" | "clinic";
+  plan: PlanId | null;
   status: string;
   simulated: boolean;
+  entitlements?: Entitlement[];
+  limit?: number;
+  invoices?: Invoice[];
 }
 
 export interface Overview {
@@ -169,6 +229,10 @@ export async function api<T>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
+  if (LOCAL) {
+    const { handle } = await import("./local/server");
+    return (await handle(method, path, body)) as T;
+  }
   const response = await fetch(`/api${path}`, {
     method,
     credentials: "same-origin",

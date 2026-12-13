@@ -8,7 +8,11 @@ export type Route =
   | "profiles"
   | "report"
   | "plans"
-  | "privacy";
+  | "privacy"
+  | "clinic"
+  | "coach"
+  | "feedback"
+  | "evaluation";
 
 const ROUTES: Route[] = [
   "dashboard",
@@ -18,6 +22,10 @@ const ROUTES: Route[] = [
   "report",
   "plans",
   "privacy",
+  "clinic",
+  "coach",
+  "feedback",
+  "evaluation",
 ];
 
 /** Hash routing (#/games) so pages are linkable and the back button works. */

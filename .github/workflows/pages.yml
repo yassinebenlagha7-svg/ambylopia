@@ -1,0 +1,52 @@
+name: Deploy static site to GitHub Pages
+# Builds the browser-only edition (VITE_BACKEND=local): every page, game and
+# dashboard runs client-side and stores data in the visitor's own browser.
+# Enable it once in Settings → Pages → Source: "GitHub Actions".
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install and check
+        working-directory: frontend
+        run: |
+          npm ci
+          node scripts/prepare-assets.mjs
+          npm run format:check
+          npm run lint
+          npm test
+      - name: Build browser-only edition
+        working-directory: frontend
+        env:
+          VITE_BACKEND: local
+        run: VITE_BASE="/${GITHUB_REPOSITORY#*/}/" npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

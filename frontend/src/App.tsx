@@ -1,7 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
+  Bot,
   CircleHelp,
+  ClipboardList,
   CreditCard,
+  FlaskConical,
+  Stethoscope,
   FileText,
   Gamepad2,
   LayoutDashboard,
@@ -14,8 +18,16 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { api, setCsrf, type Profile, type Role, type User } from "./api";
-import { Banner, Brand, Loading } from "./components/ui";
+import {
+  api,
+  can,
+  LOCAL,
+  setCsrf,
+  type Profile,
+  type Role,
+  type User,
+} from "./api";
+import { Banner, Brand, Card, Empty, Loading } from "./components/ui";
 import { useHashRoute, useTheme, type Route, type Theme } from "./hooks";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
@@ -26,49 +38,94 @@ import Plans from "./pages/Plans";
 import Privacy from "./pages/Privacy";
 import Admin from "./pages/Admin";
 import Report from "./pages/Report";
+import Public from "./pages/Public";
+import FamilyProfiles from "./pages/FamilyProfiles";
+import Clinic from "./pages/Clinic";
+import Coach from "./pages/Coach";
+import Feedback from "./pages/Feedback";
+import Evaluation from "./pages/Evaluation";
+import PrivacyCenter from "./pages/PrivacyCenter";
 
 const GamePlayer = lazy(() => import("./GamePlayer"));
 
-const NAV: { route: Route; label: string; icon: LucideIcon; roles: Role[] }[] =
-  [
-    {
-      route: "dashboard",
-      label: "Overview",
-      icon: LayoutDashboard,
-      roles: ["parent", "child", "clinician", "admin"],
-    },
-    {
-      route: "games",
-      label: "Games",
-      icon: Gamepad2,
-      roles: ["parent", "child"],
-    },
-    {
-      route: "settings",
-      label: "Training settings",
-      icon: SlidersHorizontal,
-      roles: ["parent", "clinician"],
-    },
-    {
-      route: "profiles",
-      label: "Profiles",
-      icon: Users,
-      roles: ["parent", "clinician"],
-    },
-    {
-      route: "report",
-      label: "Session report",
-      icon: FileText,
-      roles: ["parent", "clinician"],
-    },
-    { route: "plans", label: "Plans", icon: CreditCard, roles: ["parent"] },
-    {
-      route: "privacy",
-      label: "Privacy & about",
-      icon: CircleHelp,
-      roles: ["parent", "child", "clinician", "admin"],
-    },
-  ];
+const NAV: {
+  route: Route;
+  label: string;
+  icon: LucideIcon;
+  roles: Role[];
+  local?: boolean;
+}[] = [
+  {
+    route: "dashboard",
+    label: "Overview",
+    icon: LayoutDashboard,
+    roles: ["parent", "child", "clinician", "admin"],
+  },
+  {
+    route: "clinic",
+    label: "Caseload",
+    icon: Stethoscope,
+    roles: ["clinician"],
+    local: true,
+  },
+  {
+    route: "games",
+    label: "Games",
+    icon: Gamepad2,
+    roles: ["parent", "child"],
+  },
+  {
+    route: "settings",
+    label: "Training settings",
+    icon: SlidersHorizontal,
+    roles: ["parent", "clinician"],
+  },
+  {
+    route: "profiles",
+    label: "Profiles",
+    icon: Users,
+    roles: ["parent", "clinician"],
+  },
+  {
+    route: "report",
+    label: "Progress report",
+    icon: FileText,
+    roles: ["parent", "clinician"],
+  },
+  {
+    route: "coach",
+    label: "AI coach",
+    icon: Bot,
+    roles: ["parent", "clinician"],
+    local: true,
+  },
+  {
+    route: "plans",
+    label: "Plans & billing",
+    icon: CreditCard,
+    roles: LOCAL ? ["parent", "clinician"] : ["parent"],
+  },
+  {
+    route: "feedback",
+    label: "Feedback",
+    icon: ClipboardList,
+    roles: ["parent", "clinician"],
+    local: true,
+  },
+  {
+    route: "evaluation",
+    label: "Evaluation",
+    icon: FlaskConical,
+    roles: ["admin"],
+    local: true,
+  },
+  {
+    route: "privacy",
+    label: "Privacy & about",
+    icon: CircleHelp,
+    roles: ["parent", "child", "clinician", "admin"],
+  },
+];
 
 const ROLE_LABEL: Record<Role, string> = {
   parent: "Parent",
@@ -103,6 +160,12 @@ export default function App() {
     );
   }, []);
 
+  const refreshUser = useCallback(() => {
+    api<User>("/auth/me")
+      .then(setUser)
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     api<User>("/auth/me")
       .then(async (account) => {
@@ -122,6 +185,16 @@ export default function App() {
       </main>
     );
 
+  if (!user && LOCAL)
+    return (
+      <Public
+        onLogin={(account) => {
+          setUser(account);
+          loadProfiles(account).catch((e: Error) => setError(e.message));
+        }}
+      />
+    );
+
   if (!user)
     return (
       <Login
@@ -134,23 +207,44 @@ export default function App() {
     );
 
   const profile = profiles.find((p) => p.id === selected);
-  const items = NAV.filter((n) => n.roles.includes(user.role));
+  const items = NAV.filter(
+    (n) => n.roles.includes(user.role) && (LOCAL || !n.local),
+  ).map((n) =>
+    n.route === "profiles" && user.role === "clinician" && LOCAL
+      ? { ...n, label: "Patients" }
+      : n,
+  );
   const allowed = items.some((n) => n.route === route) ? route : "dashboard";
 
+  const reset = () => {
+    setCsrf("");
+    setUser(null);
+    setProfiles([]);
+    setSelected("");
+    setGame(null);
+    if (LOCAL) window.location.hash = "/";
+  };
   const signOut = async () => {
     try {
       await api("/auth/logout", "POST");
     } finally {
-      setCsrf("");
-      setUser(null);
-      setProfiles([]);
-      setSelected("");
-      setGame(null);
+      reset();
     }
   };
+  const upgrade = (feature: string, plan: string) => (
+    <Card>
+      <Empty icon={CreditCard} title={`${feature} is part of the ${plan} plan`}>
+        <a href="#/plans">Compare plans</a> (sandbox: nothing is charged).
+      </Empty>
+    </Card>
+  );
 
   const page = (() => {
     if (user.role === "admin" && allowed === "dashboard") return <Admin />;
+    const open = (id: string, next: Route) => {
+      setSelected(id);
+      go(next);
+    };
     const common = { user, profiles, profile, onSelect: setSelected };
     switch (allowed) {
       case "games":
@@ -158,7 +252,14 @@ export default function App() {
       case "settings":
         return <Settings {...common} />;
       case "profiles":
-        return (
+        return LOCAL ? (
+          <FamilyProfiles
+            user={user}
+            profiles={profiles}
+            onChanged={() => loadProfiles(user)}
+            onOpen={(id) => open(id, "dashboard")}
+          />
+        ) : (
           <Profiles
             user={user}
             profiles={profiles}
@@ -169,7 +270,20 @@ export default function App() {
             }}
           />
         );
+      case "clinic":
+        return <Clinic user={user} onOpen={open} />;
+      case "coach":
+        return <Coach {...common} />;
+      case "feedback":
+        return <Feedback user={user} />;
+      case "evaluation":
+        return <Evaluation />;
       case "report":
+        if (!can(user, "advanced-reports"))
+          return upgrade(
+            "The printable progress report",
+            user.role === "clinician" ? "Clinic" : "Premium",
+          );
         return (
           <Report
             profiles={profiles}
@@ -178,9 +292,13 @@ export default function App() {
           />
         );
       case "plans":
-        return <Plans />;
+        return <Plans user={user} onAccountChanged={refreshUser} />;
       case "privacy":
-        return <Privacy user={user} />;
+        return LOCAL ? (
+          <PrivacyCenter user={user} onGone={reset} />
+        ) : (
+          <Privacy user={user} />
+        );
       default:
         return <Dashboard {...common} go={go} />;
     }
@@ -253,7 +371,9 @@ export default function App() {
       </aside>
       <div className="workspace">
         <div className="demo-strip" role="note">
-          Research demonstrator · synthetic data only · not a medical device
+          {LOCAL
+            ? `Student research prototype · data stays in this browser · not a medical device${user.demo ? " · demo with synthetic data" : ""}`
+            : "Research demonstrator · synthetic data only · not a medical device"}
         </div>
         <header className="topbar">
           <Brand tagline={false} />

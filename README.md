@@ -48,7 +48,19 @@ The browser test suite produces these screenshots from the running application.
 - **Product quality.** Selected light and dark themes, responsive layouts,
   keyboard play, WCAG 2 AA scans in CI, and an installable PWA shell.
 
-## Quick start
+## Try it online
+
+**<https://yassinebenlagha7-svg.github.io/ambylopia/>**: the browser-only
+edition on GitHub Pages. Choose a demo role (parent, child, clinician or
+research team) or create your own account. Everything runs in your browser and
+is stored only there; nothing is sent to a server. It includes the full
+proposal feature set: games and calibration, family and clinician dashboards
+with adherence, the coach report, Basic/Premium/Clinic plans and the Starter
+Kit (sandbox payments only), consent and privacy tools, and the TÜBİTAK
+evaluation questionnaires. See [docs/PAGES_DEPLOYMENT.md](docs/PAGES_DEPLOYMENT.md)
+for how it is built and what a static site cannot do.
+
+## Quick start (full stack)
 
 Requirements: Docker with Compose, PowerShell (Windows or `pwsh`), and Node 22+
 for local development.
@@ -111,6 +123,10 @@ plus `npm audit` and `pip-audit`.
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Scientific motivation, methods, limitations, evaluation plan, references |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Deployment, configuration, backups, monitoring |
 | [docs/ENGINEERING_REPORT.md](docs/ENGINEERING_REPORT.md) | Audit findings, changes, test results, measurements, limitations |
+| [docs/PAGES_DEPLOYMENT.md](docs/PAGES_DEPLOYMENT.md) | GitHub Pages edition: setup, custom domain, monitoring, limits |
+| [docs/PAGES_BACKEND.md](docs/PAGES_BACKEND.md) | In-browser backend: routes, stored data, personalisation |
+| [docs/PAGES_TRACEABILITY.md](docs/PAGES_TRACEABILITY.md) | Proposal requirements mapped to code and tests; deviations |
+| [docs/PAGES_SECURITY.md](docs/PAGES_SECURITY.md) | Security and GDPR/KVKK audit of the static edition |
 | [SECURITY.md](SECURITY.md) | Security model and vulnerability reporting |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Workflow and quality gates |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences of dependencies and models; repositories evaluated |
@@ -125,6 +141,10 @@ plus `npm audit` and `pip-audit`.
 5. Deploy the validated Kubernetes base (`deploy/k8s`) once a hosting target is chosen.
 6. A usability and feasibility study under ethics approval. See the evaluation
    plan in [docs/RESEARCH.md](docs/RESEARCH.md).
+7. Port the features first built for the GitHub Pages edition (plans and
+   entitlements, practice plans and adherence, coach report, invite codes and
+   caseload, versioned consent, questionnaires) to the FastAPI backend, so the
+   Docker edition has them with server-side enforcement.
 
 ## Licence
 

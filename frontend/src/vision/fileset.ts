@@ -3,9 +3,11 @@ import { FilesetResolver } from "@mediapipe/tasks-vision";
 type Fileset = Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>;
 let fileset: Promise<Fileset> | undefined;
 
-/** The WASM runtime is served locally from /models/wasm; nothing is fetched from a CDN. */
+/** The WASM runtime is served locally from <base>/models/wasm; nothing is fetched from a CDN. */
 export function visionFileset(): Promise<Fileset> {
-  fileset ??= FilesetResolver.forVisionTasks("/models/wasm");
+  fileset ??= FilesetResolver.forVisionTasks(
+    `${import.meta.env.BASE_URL}models/wasm`,
+  );
   return fileset;
 }
 

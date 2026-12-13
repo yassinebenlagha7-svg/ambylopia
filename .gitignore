@@ -21,3 +21,4 @@ backups/
 # Generated on-device CV assets (frontend/scripts/prepare-assets.mjs, SHA-256 pinned)
 frontend/public/models/
 .claude/
+.pages-preview/

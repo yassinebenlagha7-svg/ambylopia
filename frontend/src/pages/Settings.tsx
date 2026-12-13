@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { Save } from "lucide-react";
-import { api, type Profile, type TrainingSettings, type User } from "../api";
+import {
+  api,
+  LOCAL,
+  type Profile,
+  type TrainingSettings,
+  type User,
+} from "../api";
+import { TrainingPlanCard } from "../components/TrainingPlanCard";
 import {
   Banner,
   Card,
@@ -102,6 +109,15 @@ export default function Settings({
           </Banner>
         )}
       </div>
+      {LOCAL && (
+        <div className="section">
+          <TrainingPlanCard
+            user={user}
+            profile={profile}
+            dailyLimit={data.daily_minutes_limit}
+          />
+        </div>
+      )}
       <div className="grid cols-2">
         <Card
           title="1 · Glasses check"

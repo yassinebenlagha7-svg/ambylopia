@@ -34,7 +34,7 @@ export function useSessionMonitor(enabled: boolean, onAbsent: () => void) {
           await visionFileset(),
           {
             baseOptions: {
-              modelAssetPath: "/models/face_landmarker.task",
+              modelAssetPath: `${import.meta.env.BASE_URL}models/face_landmarker.task`,
               delegate: "CPU",
             },
             runningMode: "VIDEO",

@@ -1,0 +1,24 @@
+name: Uptime check
+# The run history of this workflow is the availability record for the
+# proposal's 99% uptime target (see docs/PAGES_DEPLOYMENT.md).
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request the live site
+        run: |
+          SITE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
+          for attempt in 1 2 3; do
+            code=$(curl -s -o page.html -w '%{http_code}' --max-time 20 "$SITE" || echo 000)
+            if [ "$code" = 200 ] && grep -q 'id="root"' page.html; then
+              echo "up: $SITE ($code)"; exit 0
+            fi
+            echo "attempt $attempt: HTTP $code"; sleep 20
+          done
+          echo "::error::$SITE is down"; exit 1

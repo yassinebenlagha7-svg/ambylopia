@@ -11,8 +11,16 @@ import {
   Timer,
   TrendingUp,
 } from "lucide-react";
-import { gameName, type Analytics, type Profile, type User } from "../api";
+import {
+  gameName,
+  LOCAL,
+  type Analytics,
+  type Profile,
+  type User,
+} from "../api";
 import { ActivityBars, LineChart, SpatialHeatmap } from "../charts/Charts";
+import { WeekBars } from "../charts/WeekBars";
+import type { CoachReport } from "../local/coach";
 import {
   Banner,
   Card,
@@ -119,6 +127,7 @@ function ChildHome({
 }) {
   const limit = a.daily_limit ?? 20;
   const left = Math.max(0, Math.round(limit - a.today_minutes));
+  const goal = a.progress?.daily_goal_minutes ?? limit;
   return (
     <>
       <section className="hero">
@@ -132,6 +141,7 @@ function ChildHome({
             Put on your red and blue glasses. You have {left} minute
             {left === 1 ? "" : "s"} of play left today.
           </p>
+          {LOCAL && <Encouragement profile={profile} />}
           <div className="row">
             <button
               className="btn big"
@@ -151,12 +161,22 @@ function ChildHome({
       )}
       <div className="grid stats section">
         <Stat
-          label="Played today"
+          label={a.progress ? "Today's goal" : "Played today"}
           value={a.today_minutes}
-          unit={`of ${limit} min`}
+          unit={`of ${goal} min`}
           icon={Timer}
-          meter={(a.today_minutes / limit) * 100}
+          meter={(a.today_minutes / goal) * 100}
+          note={a.progress?.daily_goal_met ? "Goal reached! ⭐" : undefined}
         />
+        {a.progress && (
+          <Stat
+            label="Explorer level"
+            value={a.progress.level}
+            icon={Award}
+            meter={a.progress.level_progress}
+            note={`${a.progress.xp_to_next} points to level ${a.progress.level + 1}`}
+          />
+        )}
         <Stat label="Day streak" value={a.streak} unit="days" icon={Flame} />
         <Stat label="Rounds" value={a.sessions} icon={Gamepad2} />
       </div>
@@ -164,6 +184,63 @@ function ChildHome({
         <Achievements items={a.achievements} />
       </Card>
     </>
+  );
+}
+
+function Encouragement({ profile }: { profile: Profile }) {
+  const { data } = useResource<{ report: CoachReport }>(
+    `/profiles/${profile.id}/coach`,
+  );
+  if (!data) return null;
+  return <p className="encourage">{data.report.encouragement}</p>;
+}
+
+function Adherence({ a }: { a: Analytics }) {
+  if (!a.adherence || !a.weekly) return null;
+  const adh = a.adherence;
+  return (
+    <div className="grid cols-2 section">
+      <Card
+        title="Practice plan, last 7 days"
+        description={`Plan: ${adh.plan.minutes_per_day} min on ${adh.plan.days_per_week} days a week (set by ${adh.plan.set_by}).`}
+      >
+        <div className="adherence-head">
+          <span className="stat-value">
+            {adh.adherence}
+            <small>%</small>
+          </span>
+          <span className="muted small">
+            {adh.played_minutes} of {adh.planned_minutes} planned minutes ·
+            target met on {adh.days_met} day{adh.days_met === 1 ? "" : "s"}
+          </span>
+        </div>
+        <ol className="week-dots" aria-label="Daily target, last 7 days">
+          {adh.week.map((d) => (
+            <li
+              key={d.date}
+              className={d.met ? "met" : d.minutes ? "part" : ""}
+            >
+              <span>
+                {new Date(d.date + "T12:00").toLocaleDateString(undefined, {
+                  weekday: "narrow",
+                })}
+              </span>
+              <small>{Math.round(d.minutes)}′</small>
+              <span className="sr-only">
+                {d.date}: {d.minutes} minutes,{" "}
+                {d.met ? "target met" : "below target"}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </Card>
+      <Card
+        title="Weekly play compared"
+        description="Minutes per week for the last eight weeks against the weekly plan."
+      >
+        <WeekBars weeks={a.weekly} planned={adh.planned_minutes} />
+      </Card>
+    </div>
   );
 }
 
@@ -298,6 +375,7 @@ export default function Dashboard({
           note="100% = both eyes see equal contrast"
         />
       </div>
+      <Adherence a={a} />
 
       <div className="grid cols-2 section">
         <Card
