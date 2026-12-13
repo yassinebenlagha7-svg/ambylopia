@@ -1,10 +1,10 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { games, api, setCsrf } from "../src/api";
 import { vi, afterEach } from "vitest";
 afterEach(() => vi.unstubAllGlobals());
 describe("API privacy and integrity", () => {
-  it("has three distinct playable games", () => {
-    expect(new Set(games.map((g) => g.id)).size).toBe(3);
+  it("has five distinct playable games", () => {
+    expect(new Set(games.map((g) => g.id)).size).toBe(5);
   });
   it("passes csrf and same-origin credentials", async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 204 });

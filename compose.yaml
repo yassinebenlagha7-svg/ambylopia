@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.ps1}
       POSTGRES_DB: amblyplay
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Run scripts/setup.ps1}
-    ports: ["127.0.0.1:55439:5432"]
+    ports: ["127.0.0.1:${DB_PORT:-55439}:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
@@ -18,8 +18,8 @@ services:
     restart: unless-stopped
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
-    ports: ["127.0.0.1:56379:6379"]
+    command: ["redis-server", "--maxmemory", "64mb", "--save", "", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:${REDIS_PORT:-56379}:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -32,6 +32,8 @@ services:
     environment:
       MIGRATION_DATABASE_URL: postgresql+psycopg://amblyowner:${POSTGRES_PASSWORD}@db:5432/amblyplay
       DEMO_PASSWORD: ${DEMO_PASSWORD}
+      # Only affects a fresh database: adds two weeks of clearly synthetic history.
+      SEED_DEMO_HISTORY: ${SEED_DEMO_HISTORY:-false}
     depends_on:
       db: {condition: service_healthy}
   api:
@@ -41,6 +43,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
       SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      # The API is reachable only through the web proxy on the compose network,
+      # so the proxy's X-Forwarded-For (overwritten by nginx) can be trusted.
+      FORWARDED_ALLOW_IPS: "*"
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -55,7 +61,7 @@ services:
     restart: unless-stopped
   web:
     build: ./frontend
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
     depends_on:
       api: {condition: service_healthy}
     read_only: true

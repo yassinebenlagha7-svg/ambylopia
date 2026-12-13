@@ -1,48 +1,92 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, Pause, Play, Square } from "lucide-react";
-import { api, games } from "./api";
-import type { Calibration, GameId, GameResult } from "./api";
-import { createGame } from "./game-engine";
-import type { PlayScene } from "./game-engine";
-import { useHandTracking } from "./vision";
-import type { HandInput } from "./vision";
+import {
+  Camera,
+  CameraOff,
+  Eye,
+  Glasses,
+  Hand,
+  Pause,
+  Play,
+  Square,
+} from "lucide-react";
+import {
+  api,
+  games,
+  type FinishedSession,
+  type GameId,
+  type GameResult,
+  type TrainingSettings,
+} from "./api";
+import { Banner, percent } from "./components/ui";
+import { createGame } from "./game";
+import type { BaseScene } from "./game/BaseScene";
+import { displayParams } from "./game/dichoptic";
+import { useHandTracking, type HandInput } from "./vision/hands";
+import { useSessionMonitor } from "./vision/monitor";
+
+const PROMPTS = {
+  ok: "Great position",
+  absent: "We can't see you",
+  "too-close": "Move back a little",
+  turned: "Face the screen",
+} as const;
 
 export default function GamePlayer({
   sessionId,
   gameId,
   difficulty,
-  calibration,
+  settings,
   onExit,
 }: {
   sessionId: string;
   gameId: GameId;
   difficulty: number;
-  calibration: Calibration;
+  settings: TrainingSettings;
   onExit: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<PlayScene | null>(null);
+  const scene = useRef<BaseScene | null>(null);
   const hand = useRef<HandInput>({
     x: 0.5,
     y: 0.5,
     pinch: false,
     active: false,
   });
-  const [camera, setCamera] = useState(false);
-  const { video, error: cameraError, ready } = useHandTracking(camera, hand);
-  const [score, setScore] = useState(0),
-    [seconds, setSeconds] = useState(60);
-  const [paused, setPaused] = useState(false),
-    [result, setResult] = useState<GameResult | null>(null);
-  const [saved, setSaved] = useState(false),
-    [error, setError] = useState("");
+  const [started, setStarted] = useState(false);
+  const [handOn, setHandOn] = useState(false);
+  const [monitorOn, setMonitorOn] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [absentPause, setAbsentPause] = useState(false);
+  const [score, setScore] = useState(0);
+  const [seconds, setSeconds] = useState(60);
+  const [result, setResult] = useState<GameResult | null>(null);
+  const [saved, setSaved] = useState<FinishedSession | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const { video: handVideo, error: handError } = useHandTracking(handOn, hand);
+  const {
+    video: monitorVideo,
+    prompt,
+    distance,
+    ready: monitorReady,
+    error: monitorError,
+    summary,
+  } = useSessionMonitor(monitorOn && started && !result, () => {
+    if (scene.current && !scene.current.finished) {
+      scene.current.paused = true;
+      setPaused(true);
+      setAbsentPause(true);
+    }
+  });
   const game = games.find((g) => g.id === gameId)!;
+  const fellowLens = settings.fellow_channel === "cyan" ? "cyan (blue)" : "red";
+  const otherLens = settings.fellow_channel === "cyan" ? "red" : "cyan (blue)";
+
   useEffect(() => {
     const instance = createGame(host.current!, {
       game: gameId,
       difficulty,
-      calibration,
+      display: displayParams(settings),
       hand,
       onTick: (value, remaining) => {
         setScore(value);
@@ -50,22 +94,19 @@ export default function GamePlayer({
       },
       onFinish: (value) => {
         setResult(value);
-        setCamera(false);
+        setHandOn(false);
       },
     });
     scene.current = instance.scene;
+    instance.scene.paused = true;
     const hide = () => {
-      if (document.hidden) {
+      if (document.hidden && !instance.scene.finished) {
         instance.scene.paused = true;
         setPaused(true);
-        setCamera(false);
       }
     };
     const unload = (event: BeforeUnloadEvent) => {
-      if (!instance.scene.finished) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
+      if (!instance.scene.finished) event.preventDefault();
     };
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("beforeunload", unload);
@@ -74,126 +115,258 @@ export default function GamePlayer({
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("beforeunload", unload);
     };
-  }, [gameId, difficulty, calibration]);
+  }, [gameId, difficulty, settings]);
+
+  const setPausedState = (value: boolean) => {
+    if (scene.current) scene.current.paused = value;
+    setPaused(value);
+    if (!value) setAbsentPause(false);
+  };
+
   async function save() {
     if (!result || saving) return;
     setSaving(true);
     setError("");
     try {
-      await api(`/sessions/${sessionId}/finish`, "POST", result);
-      setSaved(true);
+      const engagement = monitorOn ? summary() : undefined;
+      setSaved(
+        await api<FinishedSession>(`/sessions/${sessionId}/finish`, "POST", {
+          ...result,
+          engagement,
+        }),
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setSaving(false);
     }
   }
+
+  const accuracy =
+    result && result.attempts
+      ? Math.round((result.hits / result.attempts) * 100)
+      : null;
+
   return (
-    <section className="play-page">
-      <div className="section-heading">
+    <section className="play-page" aria-labelledby="game-title">
+      <div className="hud">
         <div>
-          <span className="eyebrow">YOUR PLAY SPACE</span>
-          <h1>{game.name}</h1>
+          <span className="eyebrow">{game.skill}</span>
+          <h1 id="game-title" style={{ fontSize: "1.4rem" }}>
+            {game.name}
+          </h1>
         </div>
-        <span className="pill">Level {difficulty} · 60-second round</span>
+        <div className="row" style={{ gap: 18 }}>
+          <span className="badge">Level {difficulty}</span>
+          <span className="badge exp">
+            Fellow eye {percent(settings.fellow_contrast)}
+          </span>
+          <span>
+            <strong>{score}</strong> <span className="muted small">points</span>
+          </span>
+          <span aria-live="off">
+            <strong>{seconds}</strong>{" "}
+            <span className="muted small">s left</span>
+          </span>
+        </div>
       </div>
-      <div className="game-hud">
-        <strong>
-          {score} <small>points</small>
-        </strong>
-        <span aria-live="off">{seconds}s remaining</span>
-        <span>
-          {paused ? "Paused" : result ? "Round ended" : "Ready, set, explore"}
-        </span>
+
+      <div className="game-stage">
+        <div
+          ref={host}
+          className="game-canvas"
+          tabIndex={0}
+          role="application"
+          aria-label={`${game.name}. ${game.howTo}`}
+        />
+        {monitorOn && started && !result && (
+          <div
+            className={`monitor-chip ${prompt === "ok" ? "" : "alert"}`}
+            role="status"
+          >
+            <Eye size={14} aria-hidden="true" />
+            {monitorReady ? PROMPTS[prompt] : "Starting monitor…"}
+            {distance && monitorReady ? ` · ~${distance} cm` : ""}
+          </div>
+        )}
+        {!started && (
+          <div className="stage-overlay">
+            <div className="card stack">
+              <Glasses
+                size={36}
+                aria-hidden="true"
+                style={{ margin: "0 auto", color: "var(--primary)" }}
+              />
+              <h2>Glasses on?</h2>
+              <p className="muted">
+                The stronger eye looks through the <strong>{fellowLens}</strong>{" "}
+                lens, the other eye through the <strong>{otherLens}</strong>{" "}
+                lens. Sit about an arm's length from the screen.
+              </p>
+              <p className="small muted">{game.howTo}</p>
+              <button
+                className="btn big"
+                onClick={() => {
+                  setStarted(true);
+                  setPausedState(false);
+                  host.current?.focus();
+                }}
+              >
+                <Play size={20} aria-hidden="true" /> Start round
+              </button>
+            </div>
+          </div>
+        )}
+        {absentPause && !result && (
+          <div className="stage-overlay">
+            <div className="card stack">
+              <h2>Paused while you were away</h2>
+              <p className="muted">
+                Come back in front of the screen and press continue.
+              </p>
+              <button className="btn big" onClick={() => setPausedState(false)}>
+                <Play size={20} aria-hidden="true" /> Continue
+              </button>
+            </div>
+          </div>
+        )}
+        {result && (
+          <div className="stage-overlay">
+            <div className="card stack" role="status">
+              <span className="eyebrow">
+                {result.status === "completed"
+                  ? "Round complete"
+                  : "Round ended"}
+              </span>
+              <h2>
+                {accuracy !== null && accuracy >= 80
+                  ? "Brilliant play!"
+                  : "Nice work, every round counts."}
+              </h2>
+              <p className="muted">
+                {result.hits} of {result.attempts} actions successful
+                {accuracy !== null ? ` (${accuracy}%)` : ""} in{" "}
+                {result.duration_seconds} seconds.
+              </p>
+              {saved?.contrast && (
+                <Banner
+                  kind={
+                    saved.contrast.current > saved.contrast.previous
+                      ? "success"
+                      : "info"
+                  }
+                >
+                  {saved.contrast.reason}
+                </Banner>
+              )}
+              {error && <Banner kind="error">{error}</Banner>}
+              {saved ? (
+                <button className="btn big" onClick={onExit}>
+                  Back to games
+                </button>
+              ) : (
+                <div className="row" style={{ justifyContent: "center" }}>
+                  <button
+                    className="btn"
+                    disabled={saving}
+                    onClick={() => void save()}
+                  >
+                    {saving ? "Saving…" : "Save results"}
+                  </button>
+                  <button className="btn secondary" onClick={onExit}>
+                    Leave without saving
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
-      <div
-        ref={host}
-        className="game-canvas"
-        tabIndex={0}
-        role="application"
-        aria-label={`${game.name}. ${gameId === "pattern-pairs" ? "Arrow keys to select, space to match." : "Left and right arrow keys to move. Mouse and touch also work."}`}
-      />
-      <div className="game-controls">
+
+      <div className="controls no-print">
         <button
-          className="secondary"
-          disabled={!!result}
-          onClick={() => {
-            if (scene.current) scene.current.paused = !paused;
-            setPaused(!paused);
-          }}
+          className="btn secondary"
+          disabled={!started || !!result}
+          onClick={() => setPausedState(!paused)}
         >
-          {paused ? <Play size={18} /> : <Pause size={18} />}{" "}
+          {paused ? (
+            <Play size={18} aria-hidden="true" />
+          ) : (
+            <Pause size={18} aria-hidden="true" />
+          )}
           {paused ? "Resume" : "Pause"}
         </button>
         <button
-          className="secondary"
-          disabled={!!result}
-          onClick={() => setCamera(!camera)}
-        >
-          {camera ? <CameraOff size={18} /> : <Camera size={18} />}{" "}
-          {camera ? "Turn camera off" : "Enable hand control"}
-        </button>
-        <button
-          className="secondary"
-          disabled={!!result}
+          className="btn secondary"
+          disabled={!started || !!result}
           onClick={() => scene.current?.finish("abandoned")}
         >
-          <Square size={16} /> End round
+          <Square size={16} aria-hidden="true" /> End round
         </button>
-      </div>
-      <p className="muted">
-        {gameId === "pattern-pairs"
-          ? "Match identical symbols in different color channels. Use arrows + Space, click, tap, or point and pinch."
-          : "Move with ← →, your mouse, a finger on the play area, or your hand."}{" "}
-        Pause whenever you need a break.
-      </p>
-      {camera && (
-        <div className="camera-panel">
-          <video
-            ref={video}
-            muted
-            playsInline
-            aria-label="Local camera preview"
-          />
-          <p>
-            {ready ? "Hand control is on." : "Starting local hand tracking…"}{" "}
-            Frames stay in this browser. Nothing is recorded or uploaded.
-          </p>
-        </div>
-      )}
-      {cameraError && (
-        <p role="status" className="notice">
-          {cameraError}
-        </p>
-      )}
-      {result && (
-        <div className="result-card" role="status">
-          <span className="eyebrow">
-            {result.status === "completed" ? "ROUND COMPLETE" : "ROUND ENDED"}
+        {settings.camera_features ? (
+          <>
+            <button
+              className="btn secondary"
+              disabled={!!result}
+              aria-pressed={handOn}
+              onClick={() => setHandOn(!handOn)}
+            >
+              {handOn ? (
+                <CameraOff size={18} aria-hidden="true" />
+              ) : (
+                <Hand size={18} aria-hidden="true" />
+              )}
+              {handOn ? "Hand control off" : "Hand control"}
+            </button>
+            <button
+              className="btn secondary"
+              disabled={!!result}
+              aria-pressed={monitorOn}
+              onClick={() => setMonitorOn(!monitorOn)}
+            >
+              {monitorOn ? (
+                <CameraOff size={18} aria-hidden="true" />
+              ) : (
+                <Camera size={18} aria-hidden="true" />
+              )}
+              {monitorOn ? "Monitor off" : "Session monitor"}
+            </button>
+          </>
+        ) : (
+          <span className="muted small row">
+            <CameraOff size={16} aria-hidden="true" /> Camera features are off.
+            A parent can allow them in Training settings.
           </span>
-          <h2>A little play goes a long way.</h2>
-          <p>
-            {result.hits} successful actions from {result.attempts} attempts.{" "}
-            {result.duration_seconds} seconds of play.
-          </p>
-          {error && <p className="error">{error}</p>}
-          {saved ? (
-            <>
-              <p>Results saved to your dashboard.</p>
-              <button onClick={onExit}>Back to dashboard</button>
-            </>
-          ) : (
-            <>
-              <button disabled={saving} onClick={() => void save()}>
-                {saving ? "Saving…" : "Save results"}
-              </button>
-              <button className="secondary" onClick={onExit}>
-                Leave without saving
-              </button>
-            </>
+        )}
+      </div>
+
+      {(handOn || monitorOn) && (
+        <div className="camera-row">
+          {handOn && (
+            <video
+              ref={handVideo}
+              muted
+              playsInline
+              aria-label="Hand tracking camera preview"
+            />
           )}
+          {monitorOn && (
+            <video
+              ref={monitorVideo}
+              muted
+              playsInline
+              aria-label="Session monitor camera preview"
+            />
+          )}
+          <p className="small muted" style={{ maxWidth: "52ch" }}>
+            The camera image is analysed in this browser and immediately
+            discarded. Nothing is recorded or uploaded; only summary numbers
+            (such as how often a face was in view) are saved with the round.
+          </p>
         </div>
       )}
+      {handError && <Banner kind="warn">{handError}</Banner>}
+      {monitorError && <Banner kind="warn">{monitorError}</Banner>}
     </section>
   );
 }
