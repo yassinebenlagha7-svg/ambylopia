@@ -95,7 +95,7 @@ export default function Login({ onLogin }: { onLogin: (user: User) => void }) {
         <span className="eyebrow">
           {registering ? "New family" : "Welcome back"}
         </span>
-        <h2 style={{ fontSize: "1.7rem" }}>
+        <h2 style={{ fontSize: "1.7rem", marginBottom: 16 }}>
           {registering ? "Create a parent account" : "Sign in to your space"}
         </h2>
         {config?.registration && (
@@ -141,7 +141,7 @@ export default function Login({ onLogin }: { onLogin: (user: User) => void }) {
               required
               minLength={3}
               maxLength={64}
-              pattern="[a-z0-9_-]+"
+              pattern="[a-z0-9_\-]+"
               aria-describedby="username-hint"
               onChange={(e) => setUsername(e.target.value.toLowerCase())}
             />
@@ -255,8 +255,19 @@ export default function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <ArrowRight size={18} aria-hidden="true" />
           </button>
         </form>
-        <div className="row muted small" style={{ marginTop: 20 }}>
-          <ShieldCheck size={16} aria-hidden="true" />
+        <div
+          className="row muted small"
+          style={{
+            marginTop: 20,
+            flexWrap: "nowrap",
+            alignItems: "flex-start",
+          }}
+        >
+          <ShieldCheck
+            size={16}
+            aria-hidden="true"
+            style={{ flexShrink: 0, marginTop: 2 }}
+          />
           <span>
             Never enter real names or health information. Payments are
             simulated.{" "}

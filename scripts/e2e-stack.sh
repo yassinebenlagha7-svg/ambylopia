@@ -4,7 +4,7 @@
 #   scripts/e2e-stack.sh up | down
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export COMPOSE_PROJECT_NAME=amblyplay-e2e WEB_PORT=8181 DB_PORT=55539 REDIS_PORT=56479
+export COMPOSE_PROJECT_NAME=amblyplay-e2e WEB_PORT=8181 DB_PORT=${E2E_DB_PORT:-54539} REDIS_PORT=56479
 export ALLOWED_ORIGIN=http://localhost:8181 SEED_DEMO_HISTORY=true
 case "${1:-up}" in
   # Always start from a fresh, freshly seeded e2e database for deterministic runs.
