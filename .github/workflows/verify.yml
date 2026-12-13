@@ -13,6 +13,8 @@ jobs:
     timeout-minutes: 30
     env:
       SEED_DEMO_HISTORY: "true"
+      # Browser tests sign in many times from one address; production keeps 10/min.
+      LOGIN_RATE_LIMIT: "200"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

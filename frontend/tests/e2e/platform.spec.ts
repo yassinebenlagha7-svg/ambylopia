@@ -236,22 +236,26 @@ test("profiles: add, consent, erase; report, plans and export", async ({
   await page.getByRole("button", { name: "Erase permanently" }).click();
   await expect(page.getByRole("heading", { name: "Milo Bear" })).toHaveCount(0);
 
-  await nav(page, "Session report");
+  await nav(page, "Progress report");
   await expect(
     page.getByRole("heading", { name: "Contrast changes and reasons" }),
   ).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/report.png`, fullPage: true });
   await expectAccessible(page, "report");
 
-  await nav(page, "Plans");
-  await page
-    .getByRole("button", { name: "Simulate a declined payment" })
+  await nav(page, "Plans & billing");
+  await page.getByRole("button", { name: "Choose Premium" }).click();
+  const checkout = page.getByRole("dialog", { name: "Sandbox checkout" });
+  await expect(checkout).toContainText("No card details are collected");
+  await checkout
+    .getByRole("button", { name: "Simulate declined payment" })
     .click();
   await expect(page.getByText("Simulated payment declined")).toBeVisible();
   await page.getByRole("button", { name: "Choose Premium" }).click();
-  await expect(
-    page.getByText("Switched to Premium (simulated)."),
-  ).toBeVisible();
+  await checkout
+    .getByRole("button", { name: "Simulate successful payment" })
+    .click();
+  await expect(page.getByText("Premium plan active (sandbox).")).toBeVisible();
 
   await nav(page, "Privacy & about");
   const download = page.waitForEvent("download");

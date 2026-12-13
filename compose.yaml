@@ -47,6 +47,8 @@ services:
       # so the proxy's X-Forwarded-For (overwritten by nginx) can be trusted.
       FORWARDED_ALLOW_IPS: "*"
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      # Raised only by the disposable test stacks; the limit itself has a backend test.
+      LOGIN_RATE_LIMIT: ${LOGIN_RATE_LIMIT:-10}
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
