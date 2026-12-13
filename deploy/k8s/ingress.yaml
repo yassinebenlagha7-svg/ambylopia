@@ -1,0 +1,15 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: amblyplay
+spec:
+  tls:
+    - hosts: [amblyplay.example.org]
+      secretName: amblyplay-tls
+  rules:
+    - host: amblyplay.example.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: web, port: {name: http}}}

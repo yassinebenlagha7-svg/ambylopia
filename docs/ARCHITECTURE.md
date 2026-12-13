@@ -1,56 +1,134 @@
 ﻿# AmblyPlay architecture
 
-A modular monolith serves a same-origin React application and FastAPI API. PostgreSQL is the source of truth; Redis is used only for shared rate limiting. All services run locally without a paid account. The product is an engineering demonstrator using synthetic data, never a validated treatment.
+AmblyPlay is a modular monolith. nginx serves a same-origin React application
+and proxies `/api` to FastAPI. PostgreSQL is the source of truth, and Redis holds
+only rate-limit counters. Everything runs locally and needs no paid service. The
+product is an engineering demonstrator that uses synthetic data. It is not a
+validated treatment.
 
 ```mermaid
 flowchart LR
- Browser[React dashboards and Phaser games] --> Nginx[Nginx static cache and reverse proxy]
- Camera[Optional camera] --> Local[MediaPipe in browser memory]
- Local --> Browser
- Nginx --> API[FastAPI modular monolith]
- API --> PG[(PostgreSQL forced RLS)]
- API --> Redis[(Redis rate counters)]
- Migration[One-shot migration and synthetic seed] --> PG
+  subgraph Browser["Browser (all camera processing stays here)"]
+    direction TB
+    App[App shell<br/>hash routes, role-filtered nav, themes]
+    Pages[Pages: Dashboard, Games, Settings,<br/>Profiles, Report, Plans, Privacy, Admin]
+    Player[GamePlayer<br/>glasses check, pause, results]
+    Engine[game/: BaseScene + 5 scenes<br/>dichoptic colour model, heatmap, staircase]
+    Vision[vision/: MediaPipe Face & Hand Landmarker<br/>EngagementTracker -> aggregates only]
+    App --> Pages --> Player --> Engine
+    Vision --> Player
+  end
+  Browser -->|HTTPS same origin, cookie + CSRF| Nginx[nginx-unprivileged<br/>CSP, COOP, caching, /api proxy]
+  Nginx --> API
+  subgraph API[FastAPI process x WEB_CONCURRENCY]
+    MW[guard middleware<br/>body cap, rate limit, request ID,<br/>security headers, JSON logs, metrics]
+    R[routers: health, auth, profiles,<br/>sessions, family, admin]
+    S[services: adaptive, analytics<br/>pure functions]
+    D[deps: identity, RLS context,<br/>consent, audit]
+    MW --> R --> D
+    R --> S
+  end
+  D --> PG[(PostgreSQL 17<br/>forced RLS, runtime role amblyapp)]
+  MW --> Redis[(Redis 7<br/>fixed-window counters)]
+  Migrate[migrate job: Alembic as amblyowner<br/>+ idempotent synthetic seed] --> PG
 ```
 
-## Architecture coverage
+## Before and after this engineering pass
 
-| Layer | Implemented approach | Operating boundary |
+| Area | Before (2.0 commit 273f58b) | After |
 |---|---|---|
-| Frontend | React, TypeScript, accessible DOM controls, responsive CSS, lazy game module | Canvas play is visual and is not a screen-reader-equivalent game experience |
-| API and logic | FastAPI, explicit input models, consent gates, server-derived score, bounded adaptation | Telemetry is client reported, not a clinical or anti-cheat measurement |
-| Database | PostgreSQL, SQLAlchemy, Alembic, foreign keys, checks, indexed history | Migration owner is separated from runtime role |
-| Authentication | Argon2id passwords; opaque, hashed server-side session tokens; expiry; logout; CSRF and Origin validation | Preprovisioned synthetic accounts; no real identity verification or public signup |
-| Hosting | Multi-stage frontend image and nonroot API container; Compose startup health gates | Localhost binding by default; no public deployment performed |
-| Cloud/compute | Container topology portable to an operator-owned Linux host | No resources provisioned; public use needs TLS, capacity review and secret handling |
-| CI/CD | GitHub Actions builds, checks, real PostgreSQL tests and browser tests | Workflow prepared locally; remote workflow execution is not implied |
-| Security/RLS | Forced family/profile RLS and role-specific writes; explicit endpoint RBAC; database checks | Auth/account tables are trusted-service tables; family data has RLS. No claim of legal compliance |
-| Rate limits | Atomic Redis counters; separate login and API limits; fail closed on Redis errors; request size cap | Current reverse proxy means limits are per proxy peer; appropriate for local demo, must configure trusted client IPs for public scaling |
-| Caching/CDN | Hashed static assets cached one year, model seven days; API no-store; gzip | No third-party CDN required; private API responses never public-cacheable |
-| Load balancing | Stateless API processes with shared DB sessions and Redis | Single API instance by default; horizontal deployment needs proxy upstream discovery and client-IP policy |
-| Errors/logs | Structured request IDs, timing, status; sanitized client errors; append-only runtime audit records | No external error tracker or paid telemetry; rotate Docker logs |
-| Availability/recovery | Health/readiness probes, restart policies, persistent PostgreSQL volume, backup/restore scripts | Single host is not HA; availability targets require measured operations |
+| Build | Backend could not import (42 undefined names). Frontend did not compile (unbalanced JSX, Tailwind classes without Tailwind). `npm ci` failed on an out-of-sync lockfile | Reproducible: pinned npm versions, a universal lock for `requirements.txt`, a verified model checksum, and the image builds cleanly |
+| Backend shape | One 600-line `main.py` | Routers, dependencies, and pure `services/` units for adaptation and analytics |
+| Dichoptic rendering | WebGL post-shader that scaled whole channels (no effect on the Canvas fallback; barely visible on a dark background) | Each object's colour deviates from a shared background only in its eye's channel; fellow-eye contrast and calibration scale that deviation |
+| Adaptation | Game pace only | Pace **and** fellow-eye contrast, with every change logged with its reason; manual mode; clinician-editable fields |
+| Games | 3 | 5 (Glow Finder contrast staircase, Comet Tracker pursuit) |
+| Analytics | Totals and a line chart | Trends, spatial heatmap, activity, achievements, insights that state their evidence, printable report |
+| Camera | Hand control | Hand control plus an optional session monitor (presence, distance, head turn, auto-pause) whose aggregates need parent permission |
+| Infra | MinIO/SILO in compose but unused; proxy shared one rate-limit bucket for everyone | No object store (nothing uses one); per-client limits behind a trusted proxy; `/api/metrics` private; configurable ports; disposable e2e stack |
+| Tests | Several unit tests, v1 e2e | 43 pytest (real Postgres and Redis, including RLS), 18 Vitest, 7 Playwright scenarios with axe scans |
+
+## Backend modules (`backend/app`)
+
+| Module | Responsibility |
+|---|---|
+| `main.py` | App factory and `guard` middleware: 16 KiB body cap; Redis rate limits (API 120/min, login 10/min per IP and 20/min per username) that fail closed; request IDs; security headers; one JSON log line per request; in-process Prometheus counters at `/api/metrics`, which nginx blocks publicly |
+| `deps.py` | Session lookup, `set_config('app.user_id')` for RLS, profile lookup with an advisory lock, consent checks, audit writes, lazy creation of training settings |
+| `routers/*.py` | Thin HTTP layer: validation, role checks, mapping to services |
+| `services/adaptive.py` | Pace recommendation and the fellow-eye contrast step. Pure and unit-tested |
+| `services/analytics.py` | Dashboard aggregation (14-day activity, trend, per-game, heatmap, engagement, achievements, insights). Pure |
+| `schemas.py` | Pydantic models with `extra="forbid"` and bounds on every field, plus cross-field checks (heatmap totals cannot exceed attempts) |
+| `migrations/` | Explicit DDL. `0003` adds `training_settings` and `contrast_changes` (append-only) and the session columns, all with forced RLS |
 
 ## Data and authorization
 
-Users are provisioned by the seed utility with parent, child, clinician, or admin roles. Memberships assign families. A child sees only its designated synthetic profile. Clinicians can read assigned families but cannot record play or change consent. Administrators see operational audit metadata, not family dashboards. Parents create only predefined fictional characters, enable/revoke consent, export data, and erase profiles.
+The seed utility provisions users with the parent, child, clinician or admin
+role. Memberships assign them to families.
 
-The API sets `app.user_id` transaction-locally after validating a session. Database policies verify memberships through narrowly scoped security-definer helper functions with a fixed search path. Runtime `amblyapp` is not a superuser, does not own tables, and cannot bypass RLS. The trusted application database credential can set identity and must remain confidential. The migration owner must never be used for ordinary API requests.
+| Role | Can | Cannot |
+|---|---|---|
+| Parent | Create fictional profiles, grant or withdraw consent, play, change every training setting, export, erase | See other families |
+| Child | Play its own profile, see its simplified home | Change settings or consent, see plans or admin pages |
+| Clinician | Read assigned families; change calibration, contrast mode, fellow contrast and daily limit | Allow camera features, record consent, erase |
+| Admin | Operational overview and audit metadata | Read family dashboards |
 
-Consent is append-only within normal app workflows. Latest consent controls new play and result storage. Erasure deletes a profile, consent records and gameplay, disables an associated child account and revokes its sessions. Audit records remain minimal; restoring backups can reintroduce deleted synthetic records and requires a retention/deletion procedure.
+The API validates the session and then sets `app.user_id` for the current
+transaction. PostgreSQL policies decide row visibility through `SECURITY DEFINER`
+helpers (`app_role()`, `app_access()`) that have a fixed `search_path`. The
+runtime role `amblyapp` does not own tables and cannot bypass RLS. Only the
+one-shot migration job uses the owner role. `contrast_changes` is append-only:
+the runtime role has no `UPDATE` grant on it.
 
-## Games and adaptation
+Consent is append-only, and the latest record gates play and result storage.
+Erasing a profile deletes its sessions, consents, settings and contrast history,
+disables the linked child account, and revokes its sessions. Audit rows keep only
+action names and synthetic identifiers.
 
-Star Catcher uses a cyan basket and red falling stars. Orbit Breaker uses a red ball, cyan paddle and mixed-channel bricks. Pattern Pairs places matching symbols in opposite channels. A Phaser WebGL post-process shader independently scales red and cyan gains. Keyboard, mouse and touch are always available. Browser Canvas fallback remains playable; shader gain calibration requires WebGL.
+## Dichoptic rendering (`frontend/src/game`)
 
-The adaptive rule considers up to five completed sessions: three or more high-accuracy sessions can increase level by one; low accuracy can decrease one; all levels remain 1–5. It never adjusts clinical settings or recommends treatment. Dashboards state their latest-500-session window. A completed game is a 60-second local round; abandoned browser sessions remain visible as started records.
+All games share the background colour B = (20, 26, 38). An object meant for the
+red-filtered eye differs from B only in the red channel, so the cyan lens shows
+it as background and it disappears for that eye. The reverse holds for cyan
+objects. The deviation is multiplied by:
+
+- the per-child **calibration gain** for that channel (glasses check, 0.2–1.0),
+  which compensates for filter leakage on a particular display and pair of
+  glasses;
+- the **fellow-eye contrast** (0.1–1.0), if the channel belongs to the fellow eye.
+
+`dichoptic.ts` holds this model, and `game.test.ts` tests it. A binocular frame
+and grid seen by both eyes support fusion. Every scene reports hits and misses
+by screen cell on a 4×3 grid (`heatmap.ts`).
+
+## Session monitor (`frontend/src/vision`)
+
+The monitor only runs when the parent has enabled camera features and the user
+starts it in the player. Each video frame goes through MediaPipe Face Landmarker
+in WebAssembly. Model and runtime are self-hosted, so the CSP needs no external
+origin. `monitor-core.ts` reduces each frame to three numbers:
+
+- face present or not;
+- approximate distance, from iris width in pixels × focal length ÷ an assumed
+  iris diameter of 11.7 mm;
+- head yaw.
+
+`EngagementTracker` keeps only running totals: the share of time a face was
+visible, the share of time at or above 35 cm, the median distance, and the
+number of auto-pauses. Frames and landmarks are never stored or sent.
 
 ## Decisions
 
-1. Current user instructions override proposal assumptions about Supabase, paid AI, domain purchasing, Lightsail and real-user evaluation. Use FastAPI/PostgreSQL and deterministic local rules.
-2. Retain Phaser 3.90's established rendering API for this demonstrator; isolate the game module for a future Phaser 4 renderer migration. Dependency versions and lockfiles record actual builds.
-3. Self-host MediaPipe model and WASM assets. Camera requests happen only after an explicit in-game action. Frames/landmarks are ephemeral and never included in API schemas.
-4. Simulated Basic/Premium/Clinic plans preserve the Business Model Canvas concepts. All features remain demo-accessible; no billing provider, external account or card fields exist. Starter Kit is informational only.
-5. Do not invent clinical adherence or improvement. Show game time, accuracy, round completion and play streaks, with explicit limits.
-
-Sources checked during implementation: [MediaPipe web setup](https://developers.google.com/edge/mediapipe/solutions/setup_web), [Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker), [Phaser releases](https://www.npmjs.com/package/phaser?activeTab=versions). Local AmblyPlay TUBITAK proposal supplied product and business context; no private proposal file is copied into this repository.
+1. **No object store.** The 2.0 compose added MinIO (and an uncommitted change
+   swapped it for a SILO image), but no code used it. Removing it eliminates an
+   unused service, its credentials and its attack surface. Exports are generated
+   on request.
+2. **Phaser 3.90, not Phaser 4.** 3.90 is the version in use and stable.
+   The game module sits behind `createGame()`, so a renderer migration stays
+   local to that module.
+3. **No WebGazer.** It is GPL-3.0 (incompatible with this MIT project for
+   distribution) and gaze-point regression is not needed for the features
+   implemented. MediaPipe's Apache-2.0 landmark models cover presence, distance
+   and head pose.
+4. **Rules, not models, for adaptation.** Deterministic, bounded and explained
+   in plain text. No machine-learning model is trained on children's data.
+5. **Simulated plans only.** No billing provider, card fields or external
+   account.

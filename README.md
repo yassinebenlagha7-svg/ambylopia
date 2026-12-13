@@ -1,70 +1,132 @@
 ﻿# AmblyPlay
 
-A working local engineering demonstrator for dichoptic browser games, synthetic family dashboards, optional on-device hand control and simulated subscriptions. **Not a medical treatment, diagnostic tool or clinically validated product. Use fictional profiles only.**
+**Binocular play, measured.** AmblyPlay is a research demonstrator for
+dichoptic game-based training for amblyopia. Children play short games
+through red/cyan glasses. Each game object is drawn so that only one eye can see
+it, and the contrast shown to the stronger (fellow) eye adapts to in-game
+performance. Parents and clinicians see transparent, explainable progress
+dashboards.
 
-## Start the complete application
+> **Not a medical device.** AmblyPlay uses synthetic accounts and data only.
+> It does not diagnose, treat or measure vision, and its adaptation rules are
+> engineering defaults, not a validated prescription. See
+> [docs/RESEARCH.md](docs/RESEARCH.md) for the evidence base and its limits.
 
-Requirements: Docker Desktop with Linux containers and PowerShell. Initial image downloads require internet access; no paid service or account is needed.
+| Parent dashboard | Dichoptic game |
+|---|---|
+| ![Parent dashboard with accuracy and contrast charts, heatmap and achievements](docs/screenshots/dashboard-light.png) | ![Glow Finder game frame: red target visible to one eye, grid to both](docs/screenshots/game-glow-finder.png) |
+
+| Dark theme | Training settings | Child home | Mobile |
+|---|---|---|---|
+| ![Dark dashboard](docs/screenshots/dashboard-dark.png) | ![Settings](docs/screenshots/settings.png) | ![Child home](docs/screenshots/child-home.png) | ![Mobile](docs/screenshots/dashboard-mobile.png) |
+
+The browser test suite produces these screenshots from the running application.
+
+## What it does
+
+- **Five dichoptic games** (Phaser 3). They are Star Catcher, Orbit Breaker,
+  Pattern Pairs, Glow Finder (an adaptive 2-down/1-up contrast staircase) and
+  Comet Tracker (smooth pursuit with fellow-eye decoys). Each game decides
+  which eye sees each object. A binocular frame keeps both eyes engaged.
+- **Adaptive interocular contrast.** After each round the fellow-eye contrast
+  rises by 0.10 when accuracy is at least 80% and falls by 0.05 when it is below
+  50%, within 0.1–1.0. Every change is stored with a human-readable reason.
+  Clinicians or parents can switch to manual contrast. Each child has a red/cyan
+  calibration (glasses check) and a daily time limit.
+- **On-device session monitor (optional, off by default).** This feature uses
+  MediaPipe Face Landmarker in the browser. It checks whether a face is present,
+  estimates viewing distance from iris size, measures head turn, and pauses the
+  game after 3 s away. No frames leave the device. Only aggregate percentages
+  are saved, and only when a parent has enabled camera features.
+- **Hand control (optional).** MediaPipe Hand Landmarker for touch-free play.
+- **Explainable analytics.** Dashboards show accuracy and contrast trends, a 4×3
+  spatial accuracy heatmap, activity, achievements, and insights that each
+  state their evidence. There is also a printable session report.
+- **Roles enforced in the database.** Parent, child, clinician and admin roles,
+  backed by PostgreSQL forced row-level security, CSRF/Origin checks, Argon2id
+  and rate limits.
+- **Product quality.** Selected light and dark themes, responsive layouts,
+  keyboard play, WCAG 2 AA scans in CI, and an installable PWA shell.
+
+## Quick start
+
+Requirements: Docker with Compose, PowerShell (Windows or `pwsh`), and Node 22+
+for local development.
 
 ```powershell
-cd C:\Users\yecin\projects\amblyplay
-.\scripts\setup.ps1
-docker compose up --build -d
+./scripts/setup.ps1                 # creates .env with random secrets (keeps an existing one)
+cd frontend; npm ci; node scripts/prepare-assets.mjs; cd ..
+docker compose up --build -d --wait
 ```
 
-Open **http://localhost:8080**. Read `DEMO_PASSWORD` in your local `.env` and use `demo-parent`, `demo-child`, `demo-clinician`, `demo-admin`, or `demo-other-parent`. Never commit `.env` or share its credentials. All accounts are synthetic. Parent consent starts off: open **Family profiles**, enable demonstration consent, then open **Game library**.
+Open <http://localhost:8080>. The accounts are `demo-parent`, `demo-child`,
+`demo-clinician`, `demo-admin` and `demo-other-parent`. The password is
+`DEMO_PASSWORD` in your local `.env`. Never share it. To start with two weeks
+of synthetic play history, set `SEED_DEMO_HISTORY=true` before the first
+`up` on an empty database.
 
-Play Star Catcher, Orbit Breaker or Pattern Pairs. Keyboard/mouse/touch controls work without a camera. Display & controls adjusts the red/cyan preview and game shader. Hand control is opt-in inside a game; the model and WASM assets are self-hosted. Pause or end a round at any time, then explicitly save results to the dashboard.
+API reference (OpenAPI): <http://localhost:8080/api/docs>.
 
-Run `docker compose ps` for health and `docker compose stop` to stop while preserving data. The API documentation is at `/api/docs`; Swagger's external assets may be blocked by the strict CSP, so use `/api/openapi.json` for the machine-readable contract.
+## Architecture
 
-## Development and verification
-
-Node 24 and Python 3.11 are the tested development runtimes. Full dependencies are locked in `frontend/package-lock.json` and `backend/requirements.txt`.
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-npm.cmd ci --prefix frontend
-node scripts/prepare-assets.mjs
-docker compose up -d db redis
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI[React 19 UI<br/>dashboards, settings] --> Games[Phaser 3 dichoptic games]
+    Cam[(Webcam, optional)] --> MP[MediaPipe tasks-vision<br/>face & hand landmarks<br/>in-memory only]
+    MP -- aggregates --> Games
+  end
+  Browser -- same origin --> Nginx[nginx-unprivileged<br/>static assets, CSP, proxy]
+  Nginx --> API[FastAPI<br/>routers + pure services]
+  API --> PG[(PostgreSQL 17<br/>forced RLS)]
+  API --> Redis[(Redis 7<br/>rate limits)]
+  Migrate[Alembic migrate + seed] --> PG
 ```
 
-The complete Docker application provides the browser endpoint while local tests connect to the same dedicated synthetic database. Tests create synthetic sessions and temporarily toggle consent; use a dedicated local/CI demo environment, never a persistent real-user environment.
+The full description is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-```powershell
-cd backend
-..\.venv\Scripts\ruff.exe check app migrations tests
-..\.venv\Scripts\ruff.exe format --check app migrations tests
-..\.venv\Scripts\mypy.exe app
-..\.venv\Scripts\python.exe -m pytest -q
-cd ..\frontend
-npm.cmd run format:check
-npm.cmd run lint
-npm.cmd run build
-npm.cmd test
-npx.cmd playwright install chromium
-npm.cmd run test:e2e
+## Development and tests
+
+```bash
+# backend (Python 3.12)
+cd backend && uv venv && uv pip install -r requirements-dev.txt
+ruff check app migrations tests && ruff format --check app migrations tests && mypy app
+python -m pytest -q          # needs the compose stack; uses a separate amblyplay_test database
+
+# frontend
+cd frontend && npm run format:check && npm run lint && npm test && npm run build
+
+# browser tests on a disposable, seeded stack (separate project, volume and ports)
+bash scripts/e2e-stack.sh up && (cd frontend && npx playwright test) && bash scripts/e2e-stack.sh down
 ```
 
-For frontend iteration, run `npm run dev` in `frontend`; for local API iteration load `.env`, use `ALLOWED_ORIGIN=http://localhost:5173`, and run `uvicorn app.main:app --host 127.0.0.1 --port 8000` in `backend`. Vite proxies `/api` to that local API. Keep the browser origin consistent with the configured origin.
-
-## Product scope
-
-- Parent, child, clinician and administrator experiences with explicit permissions.
-- Three Phaser games, red/cyan separation, WebGL gain shader, optional MediaPipe hand control.
-- Consent history, revocation, family export and synthetic profile erasure.
-- Game time, accuracy, completion, streaks, daily activity and recent-session history.
-- Bounded explainable game difficulty suggestions without medical inference.
-- Simulated Basic/Premium/Clinic changes, decline and cancellation; Starter Kit information.
-- PostgreSQL forced RLS, database invariants, CSRF protection, Argon2id, hashed sessions, Redis rate limits.
-- Container deployment, health probes, structured logs, backup/recovery scripts and CI workflow.
+GitHub Actions ([verify.yml](.github/workflows/verify.yml)) runs all of the above
+plus `npm audit` and `pip-audit`.
 
 ## Documentation
 
-- [Architecture and all 13 layers](docs/ARCHITECTURE.md)
-- [Local deployment, security operations and recovery](docs/OPERATIONS.md)
-- [Persistent engineering progress and actual test status](PROGRESS.md)
-- [Final verification report](docs/FINAL_REPORT.md)
+| Document | Contents |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data model, authorization, dichoptic rendering |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | Scientific motivation, methods, limitations, evaluation plan, references |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Deployment, configuration, backups, monitoring |
+| [docs/ENGINEERING_REPORT.md](docs/ENGINEERING_REPORT.md) | Audit findings, changes, test results, measurements, limitations |
+| [SECURITY.md](SECURITY.md) | Security model and vulnerability reporting |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Workflow and quality gates |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences of dependencies and models; repositories evaluated |
 
-This repository has no public signup, real payment processing, clinical recommendations, real patient data or cloud provisioning. Public/clinical deployment requires separate validation, identity workflows, TLS, operations and review; see documented boundaries.
+## Roadmap
+
+1. Internationalisation (English and Turkish) with externalised strings.
+2. Per-user time zones for the daily limit, which currently uses UTC days.
+3. Recalibration reminders and a viewing-distance calibration step that uses a
+   card of known size, so it does not rely on the average iris size.
+4. Shared metrics storage (Prometheus scrape of each worker, or OpenTelemetry).
+5. Deploy the validated Kubernetes base (`deploy/k8s`) once a hosting target is chosen.
+6. A usability and feasibility study under ethics approval. See the evaluation
+   plan in [docs/RESEARCH.md](docs/RESEARCH.md).
+
+## Licence
+
+MIT; see [LICENSE](LICENSE). Third-party components keep their own licences
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

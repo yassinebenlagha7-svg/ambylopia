@@ -2,14 +2,93 @@
 
 from alembic import op
 
-from app.models import Base
-
 revision = "0001"
 down_revision = None
 
 
+V1_TABLES = """
+CREATE TABLE users (
+    id varchar(36) PRIMARY KEY,
+    username varchar(64) NOT NULL UNIQUE,
+    password_hash varchar(256) NOT NULL,
+    role varchar(16) NOT NULL,
+    profile_id varchar(36),
+    enabled boolean NOT NULL
+);
+CREATE TABLE memberships (
+    id varchar(36) PRIMARY KEY,
+    user_id varchar(36) NOT NULL REFERENCES users(id),
+    tenant_id varchar(36) NOT NULL,
+    UNIQUE (user_id, tenant_id)
+);
+CREATE INDEX ix_memberships_user_id ON memberships(user_id);
+CREATE INDEX ix_memberships_tenant_id ON memberships(tenant_id);
+CREATE TABLE auth_sessions (
+    token_hash varchar(64) PRIMARY KEY,
+    user_id varchar(36) NOT NULL REFERENCES users(id),
+    csrf varchar(64) NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX ix_auth_sessions_user_id ON auth_sessions(user_id);
+CREATE INDEX ix_auth_sessions_expires_at ON auth_sessions(expires_at);
+CREATE TABLE profiles (
+    id varchar(36) PRIMARY KEY,
+    tenant_id varchar(36) NOT NULL,
+    nickname varchar(32) NOT NULL,
+    avatar varchar(16) NOT NULL,
+    created_at timestamptz NOT NULL
+);
+CREATE INDEX ix_profiles_tenant_id ON profiles(tenant_id);
+CREATE TABLE consents (
+    id varchar(36) PRIMARY KEY,
+    tenant_id varchar(36) NOT NULL,
+    profile_id varchar(36) NOT NULL REFERENCES profiles(id),
+    granted boolean NOT NULL,
+    version varchar(20) NOT NULL,
+    actor_id varchar(36) NOT NULL REFERENCES users(id),
+    created_at timestamptz NOT NULL
+);
+CREATE INDEX ix_consents_tenant_id ON consents(tenant_id);
+CREATE INDEX ix_consents_profile_id ON consents(profile_id);
+CREATE TABLE game_sessions (
+    id varchar(36) PRIMARY KEY,
+    tenant_id varchar(36) NOT NULL,
+    profile_id varchar(36) NOT NULL REFERENCES profiles(id),
+    game varchar(24) NOT NULL,
+    difficulty integer NOT NULL,
+    score integer NOT NULL,
+    hits integer NOT NULL,
+    attempts integer NOT NULL,
+    duration_seconds integer NOT NULL,
+    status varchar(16) NOT NULL,
+    reaction_ms double precision NOT NULL,
+    created_at timestamptz NOT NULL
+);
+CREATE INDEX ix_game_sessions_tenant_id ON game_sessions(tenant_id);
+CREATE INDEX ix_game_sessions_profile_id ON game_sessions(profile_id);
+CREATE INDEX ix_game_sessions_created_at ON game_sessions(created_at);
+CREATE TABLE subscriptions (
+    tenant_id varchar(36) PRIMARY KEY,
+    plan varchar(16) NOT NULL,
+    status varchar(16) NOT NULL,
+    simulated boolean NOT NULL,
+    updated_at timestamptz NOT NULL
+);
+CREATE TABLE audit_events (
+    id varchar(36) PRIMARY KEY,
+    actor_id varchar(36) NOT NULL,
+    action varchar(64) NOT NULL,
+    detail json NOT NULL,
+    created_at timestamptz NOT NULL
+);
+CREATE INDEX ix_audit_events_actor_id ON audit_events(actor_id);
+"""
+
+
 def upgrade():
-    Base.metadata.create_all(op.get_bind())
+    # Frozen snapshot of the v1 schema. Do not derive this from app.models:
+    # later model changes must arrive through new migrations only.
+    op.execute(V1_TABLES)
     op.execute("""
     CREATE FUNCTION app_role() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path = public, pg_temp AS $$

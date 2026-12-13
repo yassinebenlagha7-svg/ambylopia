@@ -1,0 +1,32 @@
+# Kustomize base for a cluster deployment. Not applied anywhere; rendered in CI.
+# Prerequisites (outside this base):
+#   - PostgreSQL 17 with roles created as in infra/init-db.sh, and Redis 7
+#   - Secret "amblyplay-secrets" with DATABASE_URL, MIGRATION_DATABASE_URL,
+#     REDIS_URL and DEMO_PASSWORD (from your secret store; never committed)
+#   - Images pushed to a registry; set them with `kustomize edit set image`
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: amblyplay
+labels:
+  - pairs: {app.kubernetes.io/part-of: amblyplay}
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - migrate-job.yaml
+  - api.yaml
+  - web.yaml
+  - ingress.yaml
+configMapGenerator:
+  - name: amblyplay-config
+    literals:
+      - ALLOWED_ORIGIN=https://amblyplay.example.org
+      - SECURE_COOKIES=true
+      - WEB_CONCURRENCY=2
+      - FORWARDED_ALLOW_IPS=*
+images:
+  - name: amblyplay-api
+    newName: registry.example.org/amblyplay-api
+    newTag: "0.3.0"
+  - name: amblyplay-web
+    newName: registry.example.org/amblyplay-web
+    newTag: "0.3.0"
