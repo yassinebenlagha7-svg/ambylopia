@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 .venv/
 __pycache__/
 .pytest_cache/
@@ -15,3 +17,7 @@ coverage/
 backups/
 *.tsbuildinfo
 
+
+# Generated on-device CV assets (frontend/scripts/prepare-assets.mjs, SHA-256 pinned)
+frontend/public/models/
+.claude/

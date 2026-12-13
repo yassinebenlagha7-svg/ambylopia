@@ -6,7 +6,3 @@ alembic>=1.14,<2
 pydantic-settings>=2.7,<3
 pwdlib[argon2]>=0.2,<1
 redis>=5,<8
-httpx>=0.28,<1
-pytest>=8,<10
-ruff>=0.9,<1
-mypy>=1.14,<2
